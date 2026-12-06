@@ -1,0 +1,156 @@
+name: OnePlus 6T (fajita) test image
+
+# Port in work, in this fork only: builds Cheip OS for the OnePlus 6T
+# (aarch64, postmarketOS device oneplus-fajita) and keeps the files as a run
+# artifact. Nothing is published. Steps follow release.yml.
+on:
+  push:
+    branches: [fajita]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVICE: oneplus-fajita
+
+jobs:
+  shell:
+    # The shell cross-compiled with Skia. If this fails the image job builds
+    # the shell inside pmbootstrap instead (FemtoVG, slower build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: sed -i "0,/^version = .*/s//version = \"$(tr -d ' \n' < RELEASE)\"/" shell/Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: shell
+          shared-key: aarch64-skia
+      - name: Build
+        run: sh devices/oneplus-fajita/cross-aarch64.sh "$PWD/sysroot" cheip-shell-aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shell-aarch64
+          path: cheip-shell-aarch64
+
+  image:
+    needs: [shell]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: shell-aarch64
+          path: prebuilt/
+
+      - name: Version
+        run: |
+          VER="$(tr -d ' \n' < RELEASE)"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          sed -i "0,/^version = .*/s//version = \"$VER\"/" shell/Cargo.toml
+          sed -i "s/^pkgver=.*/pkgver=$VER/" packaging/cheip-shell/APKBUILD packaging/postmarketos-ui-cheip/APKBUILD
+
+      - name: Local commit (git archive needs it)
+        run: |
+          (cd shell && cargo metadata --format-version 1 > /dev/null)
+          if [ -f prebuilt/cheip-shell-aarch64 ]; then
+            chmod 755 prebuilt/cheip-shell-aarch64 && git add -f prebuilt/cheip-shell-aarch64
+            echo "::notice::shell: cross-compiled with Skia"
+          else
+            echo "::warning::no cross-compiled shell: pmbootstrap builds it (FemtoVG)"
+          fi
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam "fajita test $VER"
+
+      - name: Install pmbootstrap
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git openssl python3 kpartx
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
+          mkdir -p "$HOME/.local/bin"
+          ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sudo modprobe loop || true
+
+      - name: Configure pmbootstrap
+        run: |
+          yes "" | pmbootstrap init || true
+          pmbootstrap config device "$DEVICE"
+          pmbootstrap config user cheip
+          pmbootstrap config hostname cheip-os
+          pmbootstrap config timezone Africa/Lagos
+          pmbootstrap config locale en_US.UTF-8
+          WORK="$(pmbootstrap config work)"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
+          echo "APORTS=$(pmbootstrap config aports)" >> "$GITHUB_ENV"
+
+      - name: Throwaway signing key
+        # test build: the phone trusts this key only for the packages in the image
+        run: |
+          mkdir -p "$WORK/config_abuild" "$WORK/config_apk_keys"
+          openssl genrsa -out "$WORK/config_abuild/cheip-os.rsa" 2048
+          openssl rsa -in "$WORK/config_abuild/cheip-os.rsa" -pubout -out keys/cheip-os.rsa.pub
+          cp keys/cheip-os.rsa.pub "$WORK/config_abuild/cheip-os.rsa.pub"
+          cp keys/cheip-os.rsa.pub "$WORK/config_apk_keys/cheip-os.rsa.pub"
+          echo 'PACKAGER_PRIVKEY="/home/pmos/.abuild/cheip-os.rsa"' > "$WORK/config_abuild/abuild.conf"
+          chmod 600 "$WORK/config_abuild/cheip-os.rsa"
+          sudo chown -R 12345:12345 "$WORK/config_abuild"
+
+      - name: Cheip packages into pmaports
+        run: |
+          mkdir -p "$APORTS/cheip"
+          cp -r packaging/cheip-shell packaging/postmarketos-ui-cheip "$APORTS/cheip/"
+          cp -r devices/oneplus-fajita/pkg "$APORTS/cheip/cheip-device-oneplus-fajita"
+          git archive --format=tar.gz --prefix="cheip-os-$VER/" -o "$APORTS/cheip/cheip-shell/cheip-os-$VER.tar.gz" HEAD
+          cp keys/cheip-os.rsa.pub "$APORTS/cheip/postmarketos-ui-cheip/"
+          pmbootstrap checksum cheip-shell postmarketos-ui-cheip cheip-device-oneplus-fajita
+          pmbootstrap config ui cheip
+          pmbootstrap config extra_packages cheip-device-oneplus-fajita
+
+      - name: Build aarch64
+        run: |
+          pmbootstrap build --arch aarch64 cheip-shell postmarketos-ui-cheip cheip-device-oneplus-fajita || {
+            grep -E "^error|-->|error\[|panicked|ld:" "$WORK/log.txt" | tail -n 80
+            tail -n 150 "$WORK/log.txt"
+            exit 1
+          }
+
+      - name: Image
+        run: |
+          set -x
+          pmbootstrap -y install --zap --password 147147
+          mkdir -p out dist
+          pmbootstrap export out
+          ls -laL out
+          RFS="$(ls -d "$WORK"/chroot_rootfs_* | head -1)"
+          {
+            echo "version $VER, commit $GITHUB_SHA"
+            echo "== deviceinfo"; sudo cat "$RFS"/usr/share/deviceinfo/deviceinfo 2>/dev/null || sudo cat "$RFS"/etc/deviceinfo
+            echo "== kernel"; sudo ls "$RFS"/lib/modules
+            echo "== services"; sudo ls "$RFS"/etc/runlevels/*/ 2>/dev/null || sudo ls "$RFS"/etc/systemd/system/*.wants 2>/dev/null
+            echo "== packages"; sudo grep -E '^P:' "$RFS"/lib/apk/db/installed | cut -c3- | sort | tr '\n' ' '
+          } > dist/image-info.txt
+          for f in out/*.img; do
+            case "$f" in
+            *boot.img) cp -L "$f" dist/ ;;
+            *) xz -T0 -3 -c "$(readlink -f "$f")" > "dist/$(basename "$f").xz" ;;
+            esac
+          done
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cheip-os-fajita
+          path: dist/
+          retention-days: 14
+
+      - name: pmbootstrap log on failure
+        if: failure()
+        run: tail -n 300 "$WORK/log.txt" || true

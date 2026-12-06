@@ -1,0 +1,25 @@
+{
+  "name": "OnePlus 6T",
+  "codename": "oneplus-fajita",
+  "arch": "aarch64",
+  "pmos_device": "oneplus-fajita",
+  "status": "port",
+  "maintainer": "adewaleafolabi",
+  "works": [],
+  "missing": [
+    "display",
+    "touch",
+    "usb",
+    "battery",
+    "wifi",
+    "gpu",
+    "rotation",
+    "bluetooth",
+    "modem",
+    "audio",
+    "camera",
+    "suspend"
+  ],
+  "install": "fastboot",
+  "notes": "SDM845, 6/8 GB RAM, Adreno 630, 1080x2340 AMOLED, A/B slots, no microSD. Mainline kernel from postmarketOS (linux-postmarketos-qcom-sdm845), no kernel patches. The stock bootloader starts the boot image directly: no lk2nd. The screen is on the msm driver (DPU), so the shell uses the plain linuxkms backends, not the Lumia display-pipe ones. Nothing is tested on the phone yet: 'works' is filled in after the first boot."
+}
