@@ -15,42 +15,15 @@ env:
   DEVICE: oneplus-fajita
 
 jobs:
-  shell:
-    # The shell cross-compiled with Skia. If this fails the image job builds
-    # the shell inside pmbootstrap instead (FemtoVG, slower build)
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v4
-      - name: Version
-        run: sed -i "0,/^version = .*/s//version = \"$(tr -d ' \n' < RELEASE)\"/" shell/Cargo.toml
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: shell
-          shared-key: aarch64-skia
-      - name: Build
-        run: sh devices/oneplus-fajita/cross-aarch64.sh "$PWD/sysroot" cheip-shell-aarch64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shell-aarch64
-          path: cheip-shell-aarch64
-
   image:
-    needs: [shell]
-    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: shell-aarch64
-          path: prebuilt/
-
+      # The shell is built inside pmbootstrap (FemtoVG renderer). The Skia
+      # cross-build (devices/oneplus-fajita/cross-aarch64.sh) does not work
+      # yet: no prebuilt Skia for aarch64 musl, and the source build takes
+      # the runner's C++ headers. When it does, put the binary in prebuilt/
       - name: Version
         run: |
           VER="$(tr -d ' \n' < RELEASE)"
