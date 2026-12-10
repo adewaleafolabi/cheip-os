@@ -7,6 +7,11 @@ pub mod night;
 pub mod theme_file;
 pub mod ctl_appopts;
 pub mod calc;
+pub mod camera;
+#[cfg(feature = "native")]
+pub mod vault;
+#[cfg(feature = "native")]
+pub mod ctl_camera;
 pub mod calendar;
 pub mod controller;
 pub mod ctl_comm;
@@ -42,6 +47,10 @@ pub mod mail;
 #[cfg(feature = "native")]
 pub mod ctl_mail;
 #[cfg(feature = "native")]
+pub mod ctl_novagram;
+#[cfg(feature = "native")]
+pub mod ctl_maps;
+#[cfg(feature = "native")]
 pub mod ctl_store;
 #[cfg(feature = "native")]
 pub mod evdev_lite;
@@ -52,16 +61,20 @@ pub mod media;
 pub mod modem;
 pub mod voice;
 pub mod player;
+pub mod i18n;
+pub mod perms;
 pub mod store;
 pub mod style;
 pub mod ctl_style;
 pub mod ctl_clock;
 pub mod ctl_detox;
+pub mod ctl_share;
 pub mod linux_apps;
 pub mod games;
 pub mod ctl_games;
 pub mod ctl_weather;
 pub mod ctl_audio;
+pub mod sensorproxy;
 pub mod system;
 pub mod update;
 pub mod web;
@@ -110,8 +123,8 @@ pub fn web_main() {
     std::mem::forget(controller::start_timers(&ui, &st));
     let w = ui.global::<Weather>();
     w.set_temp("8°".into());
-    w.set_place("Sesto Calende".into());
-    w.set_desc("Mostly sunny".into());
+    w.set_place(crate::i18n::tr("Sesto Calende").into());
+    w.set_desc(crate::i18n::tr("Mostly sunny").into());
     // Straight to the home, as after the first unlock
     ui.global::<Shell>().invoke_unlock();
     ui.run().expect("event loop");
