@@ -1,0 +1,4 @@
+# iio-sensor-proxy only looks for the light sensor and the compass on the
+# sensor DSP by default: the accelerometer (auto-rotate) and the proximity
+# sensor are there too.
+SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-proximity"

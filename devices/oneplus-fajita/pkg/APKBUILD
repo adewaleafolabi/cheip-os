@@ -1,7 +1,7 @@
 # Maintainer: adewaleafolabi <adewaleafolabi@users.noreply.github.com>
 pkgname=cheip-device-oneplus-fajita
 pkgver=0.1.0
-pkgrel=6
+pkgrel=8
 pkgdesc="Cheip OS on the OnePlus 6T: screen backend, SSH key of the porter"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
 arch="noarch"
@@ -11,7 +11,7 @@ license="GPL-3.0-or-later"
 depends="cheip-shell postmarketos-ui-cheip alsa-ucm-conf alsa-utils util-linux-misc
 	iio-sensor-proxy iio-sensor-proxy-openrc libcamera libcamera-ipa libcamera-gstreamer"
 install="$pkgname.post-install $pkgname.post-upgrade"
-source="shell.env sshd-fajita.conf authorized_keys 50-fajita.conf fajita-audio.start cheip-shell.confd 91-cheip-fajita.rules fajita-sleepd fajita-sleepd.initd"
+source="shell.env sshd-fajita.conf authorized_keys 50-fajita.conf fajita-audio.start cheip-shell.confd 91-cheip-fajita.rules fajita-sleepd fajita-sleepd.initd 82-cheip-fajita-sensors.rules iio-sensor-proxy.confd"
 options="!check"
 
 package() {
@@ -24,6 +24,8 @@ package() {
 	install -Dm644 "$srcdir"/91-cheip-fajita.rules "$pkgdir"/usr/lib/udev/rules.d/91-cheip-fajita.rules
 	install -Dm755 "$srcdir"/fajita-sleepd "$pkgdir"/usr/libexec/cheip/fajita-sleepd
 	install -Dm755 "$srcdir"/fajita-sleepd.initd "$pkgdir"/etc/init.d/fajita-sleepd
+	install -Dm644 "$srcdir"/82-cheip-fajita-sensors.rules "$pkgdir"/usr/lib/udev/rules.d/82-cheip-fajita-sensors.rules
+	install -Dm644 "$srcdir"/iio-sensor-proxy.confd "$pkgdir"/etc/conf.d/iio-sensor-proxy
 	# No "dev" user with the upstream repair key on this phone
 	touch "$pkgdir"/var/lib/cheip/remote-off
 }

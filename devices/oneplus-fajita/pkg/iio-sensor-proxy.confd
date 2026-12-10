@@ -1,0 +1,2 @@
+# The sensors answer only once the sensor DSP has its files (hexagonrpcd)
+rc_need="hexagonrpcd-sdsp"

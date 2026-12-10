@@ -1,0 +1,14 @@
+# Build box for the OnePlus 6T image on an ARM computer (no emulation).
+# The sed: a native build sets RUSTC_WRAPPER=sccache but pmbootstrap only puts
+# sccache in a cross build root, so add it to the packages every build root gets.
+FROM alpine:3.22
+RUN apk add --no-cache git openssl python3 sudo bash tar xz coreutils util-linux losetup \
+	multipath-tools e2fsprogs dosfstools parted procps kmod cargo \
+	&& adduser -D -u 1000 build \
+	&& echo 'build ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/build \
+	&& git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git /opt/pmbootstrap \
+	&& ln -s /opt/pmbootstrap/pmbootstrap.py /usr/local/bin/pmbootstrap \
+	&& sed -i 's/^build_packages = \["abuild", /build_packages = ["sccache", "abuild", /' /opt/pmbootstrap/pmb/config/__init__.py \
+	&& grep -q '"sccache", "abuild"' /opt/pmbootstrap/pmb/config/__init__.py
+USER build
+WORKDIR /home/build
