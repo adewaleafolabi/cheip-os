@@ -5,4 +5,6 @@
 rc-update del cheip-firmware default >/dev/null 2>&1
 # True sleep while the screen is off
 rc-update add fajita-sleepd default >/dev/null 2>&1
+# Sensors (auto-rotate, brightness) through the sensor service
+rc-update add iio-sensor-proxy default >/dev/null 2>&1
 exit 0
