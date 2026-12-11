@@ -3822,23 +3822,27 @@ msgstr "Fotocamera fermata"
 msgid "Open a folder"
 msgstr "Apri una cartella"
 
-#: shell/src/ctl_comm.rs:673
+#: shell/src/ctl_comm.rs:536
+msgid "Number moved from %1"
+msgstr "Numero spostato da %1"
+
+#: shell/src/ctl_comm.rs:678
 msgid "Modem not available, message not sent"
 msgstr "Modem non disponibile, messaggio non inviato"
 
-#: shell/src/ctl_comm.rs:695
+#: shell/src/ctl_comm.rs:700
 msgid "Sending failed"
 msgstr "Invio non riuscito"
 
-#: shell/src/ctl_comm.rs:795
+#: shell/src/ctl_comm.rs:800
 msgid "Message copied"
 msgstr "Messaggio copiato"
 
-#: shell/src/ctl_comm.rs:795
+#: shell/src/ctl_comm.rs:800
 msgid "Messages copied"
 msgstr "Messaggi copiati"
 
-#: shell/src/ctl_comm.rs:815
+#: shell/src/ctl_comm.rs:820
 msgid "SIM unlocked"
 msgstr "SIM sbloccata"
 

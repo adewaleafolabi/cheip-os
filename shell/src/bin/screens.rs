@@ -253,6 +253,12 @@ fn main() {
         ui.global::<Phone>().invoke_form_add();
         ctx.advance(400);
         ctx.shot("contacts-edit-added");
+        // the new row takes Luca's only number: Luca goes, and a toast says so
+        let ph = ui.global::<Phone>();
+        ph.invoke_form_set(2, "other".into(), "+39 347 556 7788".into());
+        ph.invoke_save_contact("+39 333 123 4567".into(), "Marco".into());
+        ctx.advance(600);
+        ctx.shot("contacts-moved-toast");
         shell.invoke_close_app();
         ctx.advance(800);
         open("messages");

@@ -527,10 +527,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         if name.trim().is_empty() || numbers.is_empty() {
             return false;
         }
-        s.store.save_contact(&old, name.trim(), &numbers);
+        let gone = s.store.save_contact(&old, name.trim(), &numbers);
         s.store.save();
         push_phone(&ui, &s);
         push_threads(&ui, &s);
+        // a contact whose only number moved here is gone: say so
+        if !gone.is_empty() {
+            let msg = crate::i18n::tr("Number moved from %1").replace("%1", &gone.join(", "));
+            crate::controller::toast(&ui, &msg);
+        }
         true
     });
     p.on_remove_contact(with!(ui, st, |ui, s, number| {

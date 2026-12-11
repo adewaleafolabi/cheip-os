@@ -3822,23 +3822,27 @@ msgstr ""
 msgid "Open a folder"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:673
+#: shell/src/ctl_comm.rs:536
+msgid "Number moved from %1"
+msgstr ""
+
+#: shell/src/ctl_comm.rs:678
 msgid "Modem not available, message not sent"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:695
+#: shell/src/ctl_comm.rs:700
 msgid "Sending failed"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:795
+#: shell/src/ctl_comm.rs:800
 msgid "Message copied"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:795
+#: shell/src/ctl_comm.rs:800
 msgid "Messages copied"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:815
+#: shell/src/ctl_comm.rs:820
 msgid "SIM unlocked"
 msgstr ""
 
