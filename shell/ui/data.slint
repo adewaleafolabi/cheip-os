@@ -578,6 +578,9 @@ export global Phone {
     callback lookup(string) -> ContactRow;
     callback remove-contact(string);
     callback toggle-favorite(string);
+    // Contacts menu: every contact to and from a .vcf file (vCard)
+    callback import-contacts();
+    callback export-contacts();
     // open Messages on this number
     callback message(string);
     // contacts matching what is on the keypad (digits or letters, T9)
@@ -725,7 +728,7 @@ export global Weather {
 
 export struct MailRow { uid: int, from: string, subject: string, snippet: string, when: string, unread: bool, attach: bool, initial: string, flag: bool }
 export struct MailBox { label: string, kind: string }
-export struct MailAtt { name: string, size: string }
+export struct MailAtt { name: string, size: string, vcf: bool }
 // Mail: IMAP and SMTP straight to the mail server, only while the app is open
 export global MailG {
     in property <bool> ready: false;
@@ -793,6 +796,8 @@ export global MailG {
     callback star-open();
     callback move-open(int);
     callback save-att(int);
+    // a .vcf attachment: its contacts go to Phone
+    callback add-contacts(int);
     callback view-html();
     callback email-typed(string);
     callback setup(string, string, string, string, string);
@@ -931,6 +936,9 @@ export global Files {
     in property <string> viewer-pos: "";
     in property <image> viewer-image;
     in property <string> viewer-text: "";
+    // a .vcf is open: the viewer offers Add to contacts
+    in property <bool> viewer-vcf: false;
+    callback add-contacts();
     // Lettore
     in property <bool> playing: false;
     in property <float> progress: 0;

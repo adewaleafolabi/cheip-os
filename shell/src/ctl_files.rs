@@ -39,6 +39,8 @@ pub struct FilesState {
     /// Copy or move waiting for "Paste here"
     pub clip: Vec<PathBuf>,
     pub cut: bool,
+    /// The .vcf open in the viewer, for Add to contacts
+    pub vcf: Option<PathBuf>,
 }
 
 fn kind_id(k: &Kind) -> i32 {
@@ -561,6 +563,26 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 f.set_viewer("pdf".into());
                 show_pdf_page(&ui, &mut s);
             }
+            Kind::Text if e.name.to_lowercase().ends_with(".vcf") => {
+                // contacts: the names and numbers, read off the interface
+                // thread, and Add to contacts
+                f.set_viewer_title(e.name.into());
+                f.set_viewer_pos("".into());
+                f.set_viewer_text("".into());
+                f.set_viewer_vcf(true);
+                f.set_viewer("text".into());
+                s.fx.vcf = Some(e.path.clone());
+                let (w, path) = (ui.as_weak(), e.path.clone());
+                crate::bg(move || {
+                    let list = std::fs::read(&path).map(|b| crate::vcard::parse(&crate::ctl_comm::vcf_text(b))).unwrap_or_default();
+                    let text = crate::ctl_comm::vcf_summary(&list);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w.upgrade() {
+                            ui.global::<Files>().set_viewer_text(text.into());
+                        }
+                    });
+                });
+            }
             Kind::Doc | Kind::Text => {
                 let text = if e.kind == Kind::Doc { media::office_text(&e.path).unwrap_or_default() } else { files::preview_text(&e.path) };
                 f.set_viewer_title(e.name.into());
@@ -615,7 +637,14 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         f.set_viewer("".into());
         f.set_viewer_image(Image::default());
         f.set_viewer_text("".into());
+        f.set_viewer_vcf(false);
         s.fx.pdf = None;
+        s.fx.vcf = None;
+    }));
+    f.on_add_contacts(with!(ui, st, |_ui, s| {
+        if let Some(path) = s.fx.vcf.clone() {
+            crate::ctl_comm::import_vcf(path);
+        }
     }));
     f.on_play_pause(with!(ui, st, |ui, s| {
         if let Some(p) = s.fx.player.as_mut() {

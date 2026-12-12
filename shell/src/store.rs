@@ -558,6 +558,35 @@ impl Store {
         gone
     }
 
+    /// Adds contacts from a file (vCard import). A contact that shares a
+    /// number with one already here is merged into it: its other numbers are
+    /// added, the name already here stays. Gives (added, merged)
+    pub fn import_contacts(&mut self, list: Vec<Contact>) -> (usize, usize) {
+        let (mut added, mut merged) = (0, 0);
+        for c in list {
+            let fresh: Vec<PhoneNumber> = c
+                .numbers
+                .iter()
+                .filter(|n| !n.number.trim().is_empty() && !self.data.contacts.iter().any(|x| x.has(&n.number)))
+                .cloned()
+                .collect();
+            match self.data.contacts.iter_mut().find(|x| c.numbers.iter().any(|n| x.has(&n.number))) {
+                Some(x) => {
+                    x.numbers.extend(fresh);
+                    merged += 1;
+                }
+                None if !fresh.is_empty() => {
+                    let name = if c.name.trim().is_empty() { fresh[0].number.clone() } else { c.name.trim().to_string() };
+                    self.data.contacts.push(Contact { name, numbers: fresh, favorite: c.favorite });
+                    added += 1;
+                }
+                None => {}
+            }
+        }
+        self.data.contacts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        (added, merged)
+    }
+
     /// Removes the whole contact that has this number
     pub fn remove_contact(&mut self, number: &str) {
         self.data.contacts.retain(|c| !c.has(number));
@@ -763,6 +792,24 @@ mod tests {
         assert_eq!(s.contact("+1 555 0100").map(|c| c.numbers[1].label.as_str()), Some("other"));
         s.remove_contact("+1 555 0100");
         assert!(s.contact_name("02 555 1").is_none());
+    }
+
+    #[test]
+    fn import_merges_by_number() {
+        let mut s = Store::memory(Data::default());
+        s.save_contact("", "Ada", &[PhoneNumber::new("+39 333 1", "mobile")]);
+        let file = vec![
+            // same number written another way: merged, the work number added, the name kept
+            Contact::new("Ada Lovelace", vec![PhoneNumber::new("+393331", "mobile"), PhoneNumber::new("02 1", "work")]),
+            Contact::new("Bea", vec![PhoneNumber::new("06 2", "home")]),
+            // twice in the same file: the second is a merge
+            Contact::new("Bea B.", vec![PhoneNumber::new("06 2", "home")]),
+        ];
+        assert_eq!(s.import_contacts(file), (1, 2));
+        assert_eq!(s.data.contacts.len(), 2);
+        assert_eq!(s.contact("02 1").map(|c| c.name.as_str()), Some("Ada"));
+        assert_eq!(s.contact("+39 333 1").map(|c| c.numbers.len()), Some(2));
+        assert_eq!(s.contact("06 2").map(|c| c.name.as_str()), Some("Bea"));
     }
 
     #[test]

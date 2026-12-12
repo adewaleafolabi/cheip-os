@@ -67,6 +67,7 @@ pub mod player;
 pub mod i18n;
 pub mod perms;
 pub mod store;
+pub mod vcard;
 pub mod style;
 pub mod ctl_style;
 pub mod ctl_clock;

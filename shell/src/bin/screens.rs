@@ -269,6 +269,68 @@ fn main() {
         ctx.shot("contacts-message-pick");
         return;
     }
+    // CHEIP_ONLY=vcf: Contacts > menu, a .vcf imported (the toast), the
+    // same file opened in Files, and a .vcf attachment in Mail
+    if std::env::var("CHEIP_ONLY").map(|v| v == "vcf").unwrap_or(false) {
+        let tap = |x: f32, y: f32| {
+            let p = slint::LogicalPosition::new(x, y);
+            window.dispatch_event(WindowEvent::PointerPressed { position: p, button: slint::platform::PointerEventButton::Left });
+            window.dispatch_event(WindowEvent::PointerReleased { position: p, button: slint::platform::PointerEventButton::Left });
+        };
+        let (w, h) = (w_px() as f32 / 2.0, h_px() as f32 / 2.0);
+        let land = w > h;
+        let file = "BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Ni=C3=B1o;Jos=C3=A9;;;\r\nTEL;CELL:+34 600 111 222\r\nTEL;HOME:+34 91 234 5678\r\nEND:VCARD\r\n\
+                    BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Giulia Bianchi\r\nTEL;TYPE=CELL:+39 340 555 0101\r\nTEL;TYPE=WORK:+39 02 555 0102\r\nEND:VCARD\r\n\
+                    BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Zoë Laurent\r\nTEL;VALUE=uri;TYPE=cell:tel:+33 6 12 34 56 78\r\nEND:VCARD\r\n";
+        let list = cheip_shell::vcard::parse(file);
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        open("phone");
+        ctx.advance(900);
+        ui.global::<Phone>().set_tab(2);
+        ctx.advance(400);
+        // the menu button, left of the gear
+        tap(w - 108.0 + 22.0, if land { 26.0 } else { 38.0 } + 22.0);
+        ctx.advance(800);
+        ctx.shot("vcf-menu");
+        // what Import from file does once a file is picked
+        tap(w / 2.0, 40.0);
+        ctx.advance(600);
+        cheip_shell::ctl_comm::import_contacts(list.clone());
+        ctx.advance(500);
+        ctx.shot("vcf-imported");
+        // the toast goes before the next screen
+        ctx.advance(3200);
+        shell.invoke_close_app();
+        ctx.advance(800);
+        open("files");
+        ctx.advance(900);
+        let f = ui.global::<Files>();
+        f.set_viewer_title("Contacts.vcf".into());
+        f.set_viewer_pos("".into());
+        f.set_viewer_text(cheip_shell::ctl_comm::vcf_summary(&list).into());
+        f.set_viewer_vcf(true);
+        f.set_viewer("text".into());
+        ctx.advance(600);
+        ctx.shot("vcf-files");
+        f.set_viewer("".into());
+        f.set_viewer_vcf(false);
+        shell.invoke_close_app();
+        ctx.advance(800);
+        open("mail");
+        ctx.advance(900);
+        cheip_shell::ctl_mail::preview(&ui);
+        cheip_shell::ctl_mail::preview_read(&ui);
+        let g = ui.global::<cheip_shell::MailG>();
+        g.set_r_atts(slint::ModelRc::new(slint::VecModel::from(vec![
+            cheip_shell::MailAtt { name: "Giulia Bianchi.vcf".into(), size: "1 KB".into(), vcf: true },
+            cheip_shell::MailAtt { name: "map-pins.png".into(), size: "412 KB".into(), vcf: false },
+        ])));
+        ctx.advance(900);
+        ctx.shot("vcf-mail");
+        return;
+    }
     // CHEIP_ONLY=detoxpick: the Detox app list dragged to its end
     if std::env::var("CHEIP_ONLY").map(|v| v == "detoxpick").unwrap_or(false) {
         use slint::platform::{PointerEventButton, WindowEvent};
