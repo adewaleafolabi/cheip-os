@@ -778,6 +778,7 @@ dependencies = [
  "lofty",
  "mailparse",
  "material-colors",
+ "md5",
  "num-bigint 0.4.8",
  "once_cell",
  "percent-encoding",

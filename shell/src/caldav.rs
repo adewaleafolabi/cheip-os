@@ -1,15 +1,25 @@
 //! CalDAV on top of `dav`: find an account's calendars, and learn what
 //! changed in one calendar since the last sync. Network in, plain data
 //! out: nothing here touches the store, the screen or the permissions.
+//! Address books (CardDAV) work the same way and share the code: servers
+//! have the same faults with both.
 //!
 //! Hrefs given out are absolute URLs. An href the caller already knows
 //! comes back exactly as the caller wrote it, however the server spells it.
 
 use crate::dav::{join, parse_multi, request, DavError, Entry, Http, Multi};
 use chrono::{Duration, NaiveDate};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// A calendar on the server
+/// What a collection holds
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Calendar,
+    Book,
+}
+
+/// A calendar or an address book on the server
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RemoteCal {
     pub href: String,
@@ -38,12 +48,13 @@ pub struct Known {
 }
 
 pub struct SyncIn<'a> {
-    /// the calendar's absolute URL
+    /// the absolute URL of the calendar or address book
     pub cal: &'a str,
     pub ctag: &'a str,
     pub sync_token: &'a str,
     pub known: &'a [Known],
-    /// the window of dates, both included
+    /// the window of dates, both included. An address book has no dates:
+    /// `from`, `to` and `daily` are not looked at
     pub from: NaiveDate,
     pub to: NaiveDate,
     /// ask for the whole window even when a token is stored: events move
@@ -84,8 +95,14 @@ const PRINCIPAL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 const HOME: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-home-set/></d:prop></d:propfind>"#;
 
+const BOOK_HOME: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:addressbook-home-set/></d:prop></d:propfind>"#;
+
 const CALENDARS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:a="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/><cs:getctag/><d:sync-token/><c:supported-calendar-component-set/><d:current-user-privilege-set/></d:prop></d:propfind>"#;
+
+const BOOKS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop><d:resourcetype/><d:displayname/><cs:getctag/><d:sync-token/><d:current-user-privilege-set/></d:prop></d:propfind>"#;
 
 const STATE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop><d:sync-token/><cs:getctag/></d:prop></d:propfind>"#;
@@ -94,11 +111,21 @@ const STATE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 const WINDOW: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{from}T000000Z" end="{to}T000000Z"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#;
 
+/// Everything in an address book
+const ETAGS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>"#;
+
+const CARD: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getcontentlength/></d:prop></d:propfind>"#;
+
 const DELTA: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:sync-collection xmlns:d="DAV:"><d:sync-token>{token}</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"#;
 
 const MULTIGET: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop>{hrefs}</c:calendar-multiget>"#;
+
+const BOOK_MULTIGET: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop>{hrefs}</c:addressbook-multiget>"#;
 
 /// Resources asked for in one multiget
 const GROUP: usize = 50;
@@ -121,7 +148,20 @@ fn ask(http: &dyn Http, method: &str, url: &str, depth: &str, body: &str) -> Res
 
 /// The account's calendars, from the address the user typed (RFC 6764)
 pub fn discover(http: &dyn Http, server: &str) -> Result<Found, DavError> {
-    let mut places = vec![server.to_string(), join(server, "/.well-known/caldav")];
+    find(http, server, Kind::Calendar)
+}
+
+/// The account's address books (RFC 6764): `Found.calendars` holds them
+pub fn discover_books(http: &dyn Http, server: &str) -> Result<Found, DavError> {
+    find(http, server, Kind::Book)
+}
+
+fn find(http: &dyn Http, server: &str, kind: Kind) -> Result<Found, DavError> {
+    let (well_known, home_of) = match kind {
+        Kind::Calendar => ("/.well-known/caldav", HOME),
+        Kind::Book => ("/.well-known/carddav", BOOK_HOME),
+    };
+    let mut places = vec![server.to_string(), join(server, well_known)];
     if url::Url::parse(server.trim()).is_ok_and(|u| u.path() == "/") {
         places.push(join(server, "/remote.php/dav/"));
     }
@@ -142,9 +182,10 @@ pub fn discover(http: &dyn Http, server: &str) -> Result<Found, DavError> {
         let entries = parse_multi(&r.body).map(|m| m.entries).unwrap_or_default();
         let Some(p) = entries.iter().find(|e| !e.principal.is_empty()) else { continue };
         let principal = join(&at, &p.principal);
-        let (at, m) = ask(http, "PROPFIND", &principal, "0", HOME)?;
-        let home = m.entries.iter().find(|e| !e.home.is_empty()).map(|e| join(&at, &e.home)).ok_or(DavError::NotFound)?;
-        let calendars = list(http, &home)?;
+        let (at, m) = ask(http, "PROPFIND", &principal, "0", home_of)?;
+        let homes = m.entries.iter().map(|e| if kind == Kind::Book { &e.book_home } else { &e.home });
+        let home = homes.into_iter().find(|h| !h.is_empty()).map(|h| join(&at, h)).ok_or(DavError::NotFound)?;
+        let calendars = list_kind(http, &home, kind)?;
         if calendars.is_empty() {
             return Err(DavError::NotFound);
         }
@@ -156,17 +197,27 @@ pub fn discover(http: &dyn Http, server: &str) -> Result<Found, DavError> {
 /// The calendars under `home` that hold events. All of them, or an error:
 /// one that is not in the list is taken for gone
 pub fn list(http: &dyn Http, home: &str) -> Result<Vec<RemoteCal>, DavError> {
-    let (at, m) = ask(http, "PROPFIND", home, "1", CALENDARS)?;
-    if m.entries.iter().any(|e| e.failed && !e.is_calendar) {
+    list_kind(http, home, Kind::Calendar)
+}
+
+/// The address books under `home`: as `list`, all of them or an error
+pub fn list_books(http: &dyn Http, home: &str) -> Result<Vec<RemoteCal>, DavError> {
+    list_kind(http, home, Kind::Book)
+}
+
+fn list_kind(http: &dyn Http, home: &str, kind: Kind) -> Result<Vec<RemoteCal>, DavError> {
+    let ours = |e: &Entry| if kind == Kind::Book { e.is_book } else { e.is_calendar };
+    let (at, m) = ask(http, "PROPFIND", home, "1", if kind == Kind::Book { BOOKS } else { CALENDARS })?;
+    if m.entries.iter().any(|e| e.failed && !ours(e)) {
         return Err(DavError::Net("a part of the list is missing".into()));
     }
-    let cals = m.entries.into_iter().filter(|e| e.is_calendar && e.has_vevent);
+    let cals = m.entries.into_iter().filter(|e| ours(e) && (kind == Kind::Book || e.has_vevent));
     Ok(cals
         .map(|e| RemoteCal { href: join(&at, &e.href), name: e.name, color: e.color, ctag: e.ctag, sync_token: e.sync_token, writable: e.writable })
         .collect())
 }
 
-// ---- one calendar ----
+// ---- one calendar or address book ----
 
 /// Does the resource show on any day from `from` to `to`?
 pub fn in_window(raw: &str, from: NaiveDate, to: NaiveDate) -> bool {
@@ -185,17 +236,27 @@ fn path(url: &str) -> String {
 /// Resources by `Sync::key`: the href for the caller, and the etag
 type Wanted = BTreeMap<String, (String, String)>;
 
+/// Takes each group of cards as soon as it is read; false stops
+type Group<'a> = &'a mut dyn FnMut(&SyncOut) -> bool;
+
 struct Sync<'a> {
     http: &'a dyn Http,
     s: &'a SyncIn<'a>,
     known: HashMap<String, &'a Known>,
     /// the calendar's own key, without the last slash
     own: String,
+    kind: Kind,
+    /// for an address book only: a calendar comes in one piece
+    group: Option<RefCell<Group<'a>>>,
+    /// `group` said to stop: no request after that
+    stopped: Cell<bool>,
+    /// the hrefs that `group` was told are gone
+    told: RefCell<HashSet<String>>,
 }
 
 impl<'a> Sync<'a> {
     fn new(http: &'a dyn Http, s: &'a SyncIn<'a>) -> Self {
-        let mut c = Sync { http, s, known: HashMap::new(), own: String::new() };
+        let mut c = Sync { http, s, known: HashMap::new(), own: String::new(), kind: Kind::Calendar, group: None, stopped: Cell::new(false), told: RefCell::default() };
         c.own = c.key(s.cal).trim_end_matches('/').to_string();
         c.known = s.known.iter().map(|k| (c.key(&k.href), k)).collect();
         c
@@ -234,21 +295,44 @@ impl<'a> Sync<'a> {
         Ok(m.entries.into_iter().next().unwrap_or_default())
     }
 
+    /// Adds what one group brought to `out`. The cards of an address book
+    /// go to `group` first and leave only their names in `out`: all of
+    /// them with their photos are too much to hold. False: stop
+    fn hand(&self, mut got: SyncOut, out: &mut SyncOut) -> bool {
+        if let Some(group) = &self.group {
+            if !(got.fetched.is_empty() && got.index.is_empty() && got.removed.is_empty()) {
+                self.stopped.set(!(group.borrow_mut())(&got));
+            }
+            got.fetched.iter_mut().for_each(|c| c.2 = String::new());
+            self.told.borrow_mut().extend(got.removed.iter().cloned());
+        }
+        out.fetched.append(&mut got.fetched);
+        out.index.append(&mut got.index);
+        out.removed.append(&mut got.removed);
+        !self.stopped.get()
+    }
+
     /// Reads the wanted resources into `out`. False when the server left
     /// some without an answer: those are in no list. A group too big for
     /// one answer is asked for in halves; a resource too big by itself
     /// goes to `index`, so that it does not hold up the rest for good
     fn fetch(&self, want: &Wanted, out: &mut SyncOut) -> Result<bool, DavError> {
         let mut all = true;
+        // the depth that each RFC wants
+        let (get, depth) = if self.kind == Kind::Book { (BOOK_MULTIGET, "0") } else { (MULTIGET, "1") };
         let want: Vec<_> = want.iter().collect();
         let mut groups: Vec<&[_]> = want.chunks(GROUP).rev().collect();
         while let Some(group) = groups.pop() {
             let hrefs: String = group.iter().map(|(_, (href, _))| format!("<d:href>{}</d:href>", escape(&path(href)))).collect();
             let mut left: HashMap<&str, &(String, String)> = group.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-            let m = match self.report(&MULTIGET.replace("{hrefs}", &hrefs), "1") {
+            let mut got = SyncOut::default();
+            let m = match self.report(&get.replace("{hrefs}", &hrefs), depth) {
                 Err(DavError::TooBig) => {
                     if let [(_, one)] = group {
-                        out.index.push((*one).clone());
+                        got.index.push((*one).clone());
+                        if !self.hand(got, out) {
+                            return Ok(false);
+                        }
                     } else {
                         let (a, b) = group.split_at(group.len() / 2);
                         groups.extend([b, a]);
@@ -266,14 +350,17 @@ impl<'a> Sync<'a> {
                 let Some((href, listed)) = left.remove(key.as_str()) else { continue };
                 let etag = if e.etag.is_empty() { listed.clone() } else { e.etag };
                 if !read {
-                    out.removed.push(href.clone());
-                } else if in_window(&e.data, self.s.from, self.s.to) {
-                    out.fetched.push((href.clone(), etag, e.data));
+                    got.removed.push(href.clone());
+                } else if self.kind == Kind::Book || in_window(&e.data, self.s.from, self.s.to) {
+                    got.fetched.push((href.clone(), etag, e.data));
                 } else {
-                    out.index.push((href.clone(), etag));
+                    got.index.push((href.clone(), etag));
                 }
             }
             all &= left.is_empty();
+            if !self.hand(got, out) {
+                return Ok(false);
+            }
         }
         Ok(all)
     }
@@ -325,6 +412,9 @@ impl<'a> Sync<'a> {
             }
         }
         out.complete = self.fetch(&want, &mut out)?;
+        if self.stopped.get() {
+            return Ok(Some(SyncOut { sync_token: self.s.sync_token.to_string(), ..out }));
+        }
         // Nextcloud also says "deleted" of one that was put back under the
         // same address since: asked for once more by name. When it says
         // nothing of one, or does not take the question, what the report
@@ -335,6 +425,10 @@ impl<'a> Sync<'a> {
             Ok(_) | Err(DavError::NotFound | DavError::Status(400..=499)) => {}
             Err(e) => return Err(e),
         }
+        if self.stopped.get() {
+            // the rest was not looked at again: not said yet
+            return Ok(Some(SyncOut { complete: false, sync_token: self.s.sync_token.to_string(), ..out }));
+        }
         let there: HashSet<&String> = out.fetched.iter().map(|x| &x.0).chain(out.index.iter().map(|x| &x.0)).collect();
         out.removed = gone.into_values().map(|x| x.0).filter(|h| !there.contains(h)).chain(std::mem::take(&mut out.removed)).collect();
         out.removed.sort();
@@ -343,18 +437,25 @@ impl<'a> Sync<'a> {
         Ok(Some(out))
     }
 
+    /// The server's list: the events of the window, or a whole address book
+    fn listed(&self) -> Result<Multi, DavError> {
+        if self.kind == Kind::Book {
+            return Ok(ask(self.http, "PROPFIND", self.s.cal, "1", ETAGS)?.1);
+        }
+        // a day more on each side: the server may see all-day events in
+        // another time zone
+        let day = |d: NaiveDate| d.format("%Y%m%d").to_string();
+        self.report(&WINDOW.replace("{from}", &day(self.s.from - Duration::days(1))).replace("{to}", &day(self.s.to + Duration::days(2))), "1")
+    }
+
     /// The whole window, compared with what the phone has. `now` was read
     /// before: a change made in the meantime comes again next time.
     /// `keep` is the token to go back to if something is missing
     fn window(&self, now: Entry, keep: &str) -> Result<SyncOut, DavError> {
-        // a day more on each side: the server may see all-day events in
-        // another time zone
-        let day = |d: NaiveDate| d.format("%Y%m%d").to_string();
-        let body = WINDOW.replace("{from}", &day(self.s.from - Duration::days(1))).replace("{to}", &day(self.s.to + Duration::days(2)));
         let mut whole = true;
         let mut here = HashSet::new();
         let mut want = Wanted::new();
-        for e in self.report(&body, "1")?.entries {
+        for e in self.listed()?.entries {
             if e.status == 507 {
                 whole = false;
             } else if let Some((key, href)) = self.member(&e.href) {
@@ -367,7 +468,7 @@ impl<'a> Sync<'a> {
         let mut out = SyncOut::default();
         let mut gone: Vec<_> = self.known.iter().filter(|(key, k)| k.has_raw && !here.contains(*key)).collect();
         gone.sort_by_key(|(key, _)| *key);
-        // not one event listed: do not take the server's word for it, ask
+        // not one listed: do not take the server's word for it, ask
         // for each by name
         let doubt = whole && here.is_empty() && !gone.is_empty();
         if doubt {
@@ -378,7 +479,7 @@ impl<'a> Sync<'a> {
         let mut all = self.fetch(&want, &mut out)?;
         if doubt && !out.fetched.is_empty() {
             whole = false;
-        } else if doubt && !all {
+        } else if doubt && !all && !self.stopped.get() {
             // Nextcloud leaves the missing ones out of its answer: one of
             // each group is asked for by its own address
             let told: HashSet<&String> = out.removed.iter().chain(out.index.iter().map(|x| &x.0)).collect();
@@ -405,7 +506,7 @@ impl<'a> Sync<'a> {
 
     fn run(&self) -> Result<SyncOut, DavError> {
         let s = self.s;
-        if s.daily {
+        if s.daily && self.kind == Kind::Calendar {
             return self.window(self.state()?, s.sync_token);
         }
         if !s.sync_token.is_empty() {
@@ -453,6 +554,103 @@ pub fn read(http: &dyn Http, cal: &str, href: &str) -> Result<Option<(String, St
 /// no tokens) and once a day, the events of the window
 pub fn sync(http: &dyn Http, s: &SyncIn) -> Result<SyncOut, DavError> {
     Sync::new(http, s).run()
+}
+
+/// What changed in an address book. `group` gets each group of cards as
+/// soon as it is read (`fetched`, `index` and `removed`; no tokens): what
+/// was read stays read when the rest fails. False stops: then the result
+/// is not `complete`. The result has the tokens, and of the three lists
+/// only what no group got
+pub fn sync_book(http: &dyn Http, s: &SyncIn, group: &mut dyn FnMut(&SyncOut) -> bool) -> Result<SyncOut, DavError> {
+    let c = Sync { kind: Kind::Book, group: Some(RefCell::new(group)), ..Sync::new(http, s) };
+    let mut out = c.run()?;
+    out.fetched.clear();
+    out.index.clear();
+    out.removed.retain(|h| !c.told.borrow().contains(h));
+    Ok(out)
+}
+
+// ---- one card as it is stored ----
+
+/// One card as the server stores it: (etag, raw). None: it is not there.
+/// An address book that is itself gone is an error (`NotFound`).
+///
+/// Nextcloud gives a 4.0 card as 3.0 when no version is asked for, and a
+/// 3.0 card as 4.0 when that is asked for. Written back, a converted card
+/// would change what the user did not touch
+pub fn read_card(http: &dyn Http, book: &str, href: &str) -> Result<Option<(String, String)>, DavError> {
+    let url = join(book, href);
+    // it can change between two requests: once more, then another time
+    for _ in 0..2 {
+        match stored(http, &url) {
+            Ok(None) => {}
+            Err(DavError::NotFound | DavError::Status(410)) => {
+                ask(http, "PROPFIND", book, "0", STATE)?;
+                return Ok(None);
+            }
+            r => return r,
+        }
+    }
+    Err(DavError::Net("the card changes while it is read".into()))
+}
+
+/// None: the card changed between the requests
+fn stored(http: &dyn Http, url: &str) -> Result<Option<(String, String)>, DavError> {
+    let (_, m) = ask(http, "PROPFIND", url, "0", CARD)?;
+    let e = m.entries.into_iter().next().unwrap_or_default();
+    if matches!(e.own_status, 404 | 410) {
+        return Err(DavError::NotFound);
+    }
+    if e.status == 0 || e.failed {
+        return Err(DavError::Net("no answer for the card".into()));
+    }
+    let get = |accept: &[(&str, &str)]| {
+        let (_, r) = request(http, "GET", url, None, "", accept)?;
+        let start = r.body.trim_start_matches('\u{feff}').trim_start();
+        if !start.get(..11).is_some_and(|s| s.eq_ignore_ascii_case("BEGIN:VCARD")) {
+            return Err(DavError::Net("the answer is not a card".into()));
+        }
+        let etag = if e.etag.is_empty() { r.etag.clone() } else { e.etag.clone() };
+        let same = r.etag.is_empty() || bare_etag(&r.etag) == bare_etag(&etag);
+        Ok(same.then_some((etag, r.body)))
+    };
+    // The length says which form is stored, but the 3.0 that Nextcloud
+    // makes can be as long as the 4.0 it has. Its etag is the MD5 of the
+    // stored text (as on all servers with SabreDAV): where the etag can be
+    // an MD5, that is asked first
+    let sum = |c: &(String, String)| md5_hex(&c.1).eq_ignore_ascii_case(bare_etag(&c.0));
+    let fits = |c: &(String, String)| e.length.is_none_or(|l| l == c.1.len() as u64);
+    let Some(first) = get(&[])? else { return Ok(None) };
+    let tag = bare_etag(&first.0);
+    let can_be_sum = tag.len() == 32 && tag.bytes().all(|b| b.is_ascii_hexdigit());
+    if sum(&first) || (fits(&first) && !can_be_sum) {
+        return Ok(Some(first));
+    }
+    let four = match get(&[("Accept", "text/vcard; version=4.0")]) {
+        // it has no such version to give
+        Err(DavError::Status(400 | 406 | 415)) => return Ok(Some(first)),
+        r => r?,
+    };
+    let Some(four) = four else { return Ok(None) };
+    // neither: the server's own 3.0, which other phones work with
+    Ok(Some(if sum(&four) || (!fits(&first) && fits(&four)) { four } else { first }))
+}
+
+/// The etag without what a web server in front adds when it packs the
+/// answer: `W/"x"` (nginx), `"x-gzip"` (Apache)
+fn bare_etag(etag: &str) -> &str {
+    let e = etag.trim().trim_start_matches("W/").trim_matches('"');
+    e.strip_suffix("-gzip").unwrap_or(e)
+}
+
+#[cfg(feature = "native")]
+fn md5_hex(s: &str) -> String {
+    format!("{:x}", md5::compute(s))
+}
+
+#[cfg(not(feature = "native"))]
+fn md5_hex(_: &str) -> String {
+    String::new()
 }
 
 #[cfg(test)]
@@ -521,17 +719,19 @@ mod tests {
 
     fn kind(c: &Call) -> &'static str {
         match c.method.as_str() {
+            "PROPFIND" if c.body.contains("getetag") => "etags",
             "PROPFIND" => "props",
             "GET" => "file",
             "REPORT" if c.body.contains("sync-collection") => "delta",
             "REPORT" if c.body.contains("calendar-multiget") => "multiget",
+            "REPORT" if c.body.contains("addressbook-multiget") => "cards",
             "REPORT" if c.body.contains("calendar-query") => "query",
             _ => "?",
         }
     }
 
     fn multi(inner: &str) -> Answer {
-        Ok((207, format!(r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/">{inner}</d:multistatus>"#)))
+        Ok((207, format!(r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:b="urn:ietf:params:xml:ns:carddav">{inner}</d:multistatus>"#)))
     }
     fn tag(href: &str, etag: &str) -> String {
         format!("<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:getetag>{etag}</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
@@ -1172,5 +1372,408 @@ mod tests {
         // a task is not an event
         assert!(!in_window(&vevent("20261215").replace("VEVENT", "VTODO"), from, to));
         assert!(!in_window("", from, to));
+    }
+
+    // ---- address books ----
+
+    const BOOK: &str = "https://cloud.example.test/remote.php/dav/addressbooks/users/test/contacts/";
+    const BDIR: &str = "/remote.php/dav/addressbooks/users/test/contacts/";
+
+    fn vcf(n: &str) -> String {
+        format!("{BOOK}{n}.vcf")
+    }
+    fn vcard(version: &str, n: &str) -> String {
+        format!("BEGIN:VCARD\r\nVERSION:{version}\r\nUID:{n}\r\nFN:Ada {n}\r\nEND:VCARD\r\n")
+    }
+    fn card(href: &str, etag: &str) -> String {
+        format!("<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:getetag>{etag}</d:getetag><b:address-data>{}</b:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>", vcard("3.0", "x"))
+    }
+    /// Every card asked for
+    fn all_cards(c: &Call) -> Answer {
+        multi(&asked(c).iter().map(|h| card(h, "new")).collect::<String>())
+    }
+    fn have(n: &str, etag: &str) -> Known {
+        Known { href: vcf(n), etag: etag.into(), has_raw: true }
+    }
+    fn book<'a>(ctag: &'a str, sync_token: &'a str, known: &'a [Known]) -> SyncIn<'a> {
+        SyncIn { cal: BOOK, ..input(ctag, sync_token, known) }
+    }
+    /// The groups that came, and the end. `stop`: after so many groups
+    fn sync_groups(f: &Fake, s: &SyncIn, stop: usize) -> (Vec<SyncOut>, Result<SyncOut, DavError>) {
+        let mut got: Vec<SyncOut> = Vec::new();
+        let end = sync_book(f, s, &mut |g| {
+            got.push(g.clone());
+            got.len() < stop
+        });
+        (got, end)
+    }
+    fn nothing(o: &SyncOut) -> bool {
+        o.fetched.is_empty() && o.index.is_empty() && o.removed.is_empty()
+    }
+
+    /// (server, principal, home, the list of the home): the answers of a
+    /// server with that home, found at `at`
+    fn book_server<'a>(at: &'a str, principal: &'a str, home: &'a str, books: &'a str) -> Fake<'a> {
+        let prop = |p: String| multi(&format!("<d:response><d:href>/</d:href><d:propstat><d:prop>{p}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"));
+        Fake::new(move |c| {
+            let to = |x: &str| c.url == join(at, x);
+            if c.body.contains("current-user-principal") && c.url == at {
+                prop(format!("<d:current-user-principal><d:href>{principal}</d:href></d:current-user-principal>"))
+            } else if c.body.contains("addressbook-home-set") && to(principal) {
+                prop(format!("<b:addressbook-home-set><d:href>{home}</d:href></b:addressbook-home-set>"))
+            } else if c.depth == "1" && to(home) {
+                Ok((207, fixture(books)))
+            } else {
+                Ok((404, String::new()))
+            }
+        })
+    }
+
+    #[test]
+    fn finds_books() {
+        let found = |f: &Fake, server: &str| {
+            let r = discover_books(f, server).unwrap();
+            (r.home, r.calendars.into_iter().map(|b| (b.href, b.name, b.writable)).collect::<Vec<_>>())
+        };
+        let b = |href: &str, name: &str, writable| (href.to_string(), name.to_string(), writable);
+
+        let at = "https://cloud.example.test/remote.php/dav/";
+        let home = "/remote.php/dav/addressbooks/users/test/";
+        let f = book_server(at, "/remote.php/dav/principals/users/test/", home, "nextcloud-books.xml");
+        let (h, l) = found(&f, "https://cloud.example.test");
+        assert_eq!(f.urls()[..3], ["https://cloud.example.test".to_string(), "https://cloud.example.test/.well-known/carddav".into(), at.into()]);
+        assert_eq!(h, join(at, home));
+        assert_eq!(l.len(), 4);
+        assert_eq!(l[0], b(BOOK, "Contacts", true));
+        assert_eq!(l[3], b(&join(at, &format!("{home}z-app-generated--contactsinteraction--recent/")), "Recently contacted", false));
+
+        let f = book_server("https://rad.example.test/", "/test/", "/test/", "radicale-books.xml");
+        assert_eq!(found(&f, "https://rad.example.test/").1, [b("https://rad.example.test/test/work/", "Work", true)]);
+
+        let f = book_server("https://contacts.icloud.com/", "/1234567890/principal/", "https://p42-contacts.icloud.com:443/1234567890/carddavhome/", "icloud-books.xml");
+        assert_eq!(found(&f, "https://contacts.icloud.com/").1, [b("https://p42-contacts.icloud.com/1234567890/carddavhome/card/", "", true)]);
+
+        let at = "https://carddav.fastmail.com/.well-known/carddav";
+        let dir = "https://carddav.fastmail.com/dav/addressbooks/user/test@example.test/";
+        let f = book_server(at, "/dav/principals/user/test@example.test/", "/dav/addressbooks/user/test@example.test/", "fastmail-books.xml");
+        assert_eq!(found(&f, "https://carddav.fastmail.com/").1, [b(&format!("{dir}Default/"), "Personal", true), b(&format!("{dir}Directory/"), "Everyone", false)]);
+    }
+
+    #[test]
+    fn lists_only_books() {
+        let f = Fake::new(|_| Ok((207, fixture("radicale-books.xml"))));
+        let l = list_books(&f, "https://rad.example.test/test/").unwrap();
+        assert_eq!(l.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Work"]);
+        assert!(l[0].writable && l[0].sync_token.starts_with("http://radicale.org/ns/sync/") && l[0].ctag == l[0].sync_token);
+        // and no address book among the calendars
+        assert_eq!(list(&f, "https://rad.example.test/test/").unwrap().iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Personal"]);
+        let f = Fake::new(|_| Ok((207, fixture("nextcloud-books.xml"))));
+        let l = list_books(&f, &join(BOOK, "..")).unwrap();
+        assert_eq!(l.iter().map(|b| b.writable).collect::<Vec<_>>(), [true, true, false, false]);
+        // a list with a hole is no list
+        let f = Fake::new(|_| multi(&bare(BDIR, 500)));
+        assert!(matches!(list_books(&f, BOOK), Err(DavError::Net(_))));
+    }
+
+    #[test]
+    fn delta_of_a_book() {
+        let k = [have("a", "0"), have("b", "0"), have("back", "0"), have("same", "1")];
+        let f = Fake::new(|c| match kind(c) {
+            "delta" => multi(&(tag(&format!("{BDIR}a.vcf"), "1") + &tag(&format!("{BDIR}same.vcf"), "1") + &tag(&format!("{BDIR}n.vcf"), "1") + &bare(&format!("{BDIR}b.vcf"), 404) + &bare(&format!("{BDIR}back.vcf"), 404) + &token("t2"))),
+            // Nextcloud leaves b.vcf out: it is not there
+            "cards" => multi(&asked(c).iter().filter(|h| !h.ends_with("/b.vcf")).map(|h| card(h, "2")).collect::<String>()),
+            k => panic!("{k}"),
+        });
+        let (g, end) = sync_groups(&f, &book("c1", "t1", &k), 9);
+        let end = end.unwrap();
+        assert_eq!(f.kinds(), ["delta", "cards", "cards"]);
+        assert_eq!(f.calls.borrow().iter().map(|c| c.depth.clone()).collect::<Vec<_>>(), ["0", "0", "0"]);
+        assert_eq!(g.iter().map(hrefs).collect::<Vec<_>>(), [vec![vcf("a").as_str(), &vcf("n")], vec![vcf("back").as_str()]]);
+        assert_eq!((g[0].fetched[0].1.as_str(), g[0].fetched[0].2.replace("\r\n", "\n")), ("2", vcard("3.0", "x").replace("\r\n", "\n")));
+        assert!(g.iter().all(|g| g.sync_token.is_empty() && g.ctag.is_empty() && g.removed.is_empty()));
+        // the end has the token, and what no group got
+        assert_eq!(end.removed, [vcf("b")]);
+        assert!(end.fetched.is_empty() && end.index.is_empty() && end.complete && !end.unchanged);
+        assert_eq!(end.sync_token, "t2");
+
+        // nothing new: no group
+        let f = Fake::new(|_| multi(&token("t3")));
+        let (g, end) = sync_groups(&f, &book("c1", "t2", &k), 9);
+        let end = end.unwrap();
+        assert!(g.is_empty() && end.unchanged && end.complete);
+        assert_eq!(end.sync_token, "t3");
+
+        // one left without an answer: the token stays
+        let f = Fake::new(|c| if kind(c) == "delta" { multi(&(tag(&format!("{BDIR}a.vcf"), "1") + &token("t2"))) } else { multi("") });
+        let (g, end) = sync_groups(&f, &book("c1", "t1", &k), 9);
+        let end = end.unwrap();
+        assert!(g.is_empty() && !end.complete && nothing(&end));
+        assert_eq!(end.sync_token, "t1");
+    }
+
+    #[test]
+    fn full_list_when_the_token_is_refused() {
+        let k = [have("a", "0"), have("gone", "1"), have("same", "1")];
+        // `daily` is for calendars: a book has no days
+        for (tok, daily, first) in [("t1", true, 1), ("t1", false, 1), ("", false, 0)] {
+            let f = Fake::new(|c| match kind(c) {
+                "delta" => Ok((403, String::new())),
+                "props" => props("t9", "c9"),
+                "etags" => multi(&(tag(BDIR, "x") + &tag(&format!("{BDIR}a.vcf"), "1") + &tag(&format!("{BDIR}same.vcf"), "1") + &tag(&format!("{BDIR}n.vcf"), "1"))),
+                "cards" => all_cards(c),
+                k => panic!("{k}"),
+            });
+            let (g, end) = sync_groups(&f, &SyncIn { daily, ..book("c1", tok, &k) }, 9);
+            let end = end.unwrap();
+            assert_eq!(f.kinds()[first..], ["props", "etags", "cards"]);
+            assert_eq!(f.calls.borrow()[first + 1].depth, "1");
+            assert_eq!(hrefs(&g[0]), [vcf("a"), vcf("n")]);
+            assert_eq!((g.len(), &end.removed), (1, &vec![vcf("gone")]));
+            assert!(end.complete && end.fetched.is_empty());
+            assert_eq!((end.sync_token.as_str(), end.ctag.as_str()), ("t9", "c9"));
+        }
+        // no token, the ctag as it was: nothing to list
+        let f = Fake::new(|_| props("", "c1"));
+        let (g, end) = sync_groups(&f, &book("c1", "", &k), 9);
+        assert!(g.is_empty() && end.unwrap().unchanged);
+        assert_eq!(f.kinds(), ["props"]);
+    }
+
+    #[test]
+    fn groups_come_one_by_one() {
+        let many = |c: &Call| match kind(c) {
+            "delta" => multi(&((0..120).map(|i| tag(&format!("{BDIR}{i:03}.vcf"), "1")).collect::<String>() + &bare(&format!("{BDIR}z.vcf"), 404) + &token("t2"))),
+            "props" => props("t2", "c2"),
+            "etags" => multi(&(0..120).map(|i| tag(&format!("{BDIR}{i:03}.vcf"), "1")).collect::<String>()),
+            "cards" => multi(&asked(c).iter().filter(|h| !h.ends_with("/z.vcf")).map(|h| card(h, "1")).collect::<String>()),
+            k => panic!("{k}"),
+        };
+        let k = [have("z", "1")];
+        for (tok, before) in [("t1", vec!["delta"]), ("", vec!["props", "etags"])] {
+            // each is given before the next is asked for
+            let f = Fake::new(many);
+            let mut sizes = Vec::new();
+            let end = sync_book(&f, &book("c1", tok, &k), &mut |g| {
+                sizes.push((g.fetched.len(), f.kinds().iter().filter(|k| **k == "cards").count()));
+                true
+            })
+            .unwrap();
+            assert_eq!(sizes, [(50, 1), (50, 2), (20, 3)]);
+            assert!(end.complete && end.fetched.is_empty());
+            assert_eq!((end.sync_token.as_str(), &end.removed), ("t2", &vec![vcf("z")]));
+
+            // stopped after the first
+            let f = Fake::new(many);
+            let (g, end) = sync_groups(&f, &book("c1", tok, &k), 1);
+            let end = end.unwrap();
+            assert_eq!(f.kinds(), [before, vec!["cards"]].concat());
+            assert_eq!((g.len(), g[0].fetched.len()), (1, 50));
+            assert!(!end.complete && !end.unchanged && end.fetched.is_empty());
+            assert_eq!(end.sync_token, tok);
+            // a deletion in the changes was not looked at a second time:
+            // not said yet. One that a whole list shows is sure
+            assert_eq!(end.removed.is_empty(), tok == "t1");
+        }
+        // on the last group too, and in the second look at what is gone
+        let f = Fake::new(|c| if kind(c) == "delta" { multi(&(bare(&format!("{BDIR}y.vcf"), 404) + &bare(&format!("{BDIR}z.vcf"), 404) + &token("t2"))) } else { multi(&card(&asked(c)[0], "3")) });
+        let (g, end) = sync_groups(&f, &book("", "t1", &k), 1);
+        let end = end.unwrap();
+        assert_eq!((hrefs(&g[0]), end.complete, end.sync_token.as_str()), (vec![vcf("y").as_str()], false, "t1"));
+        assert!(end.removed.is_empty());
+    }
+
+    #[test]
+    fn a_failure_after_some_groups() {
+        let n = Cell::new(0);
+        let f = Fake::new(|c| match kind(c) {
+            "delta" => multi(&((0..60).map(|i| tag(&format!("{BDIR}{i:03}.vcf"), "1")).collect::<String>() + &token("t2"))),
+            _ if n.replace(1) == 0 => all_cards(c),
+            _ => Err("timed out".into()),
+        });
+        let (g, end) = sync_groups(&f, &book("", "t1", &[]), 9);
+        assert_eq!((g.len(), g[0].fetched.len(), end.unwrap_err()), (1, 50, DavError::Net("timed out".into())));
+    }
+
+    #[test]
+    fn a_card_too_big_is_only_listed() {
+        let f = Fake::new(|c| match kind(c) {
+            "delta" => multi(&(["a", "b", "c", "d"].map(|n| tag(&format!("{BDIR}{n}.vcf"), "1")).concat() + &token("t2"))),
+            _ if asked(c).iter().any(|h| h.ends_with("/b.vcf")) => Ok((207, TOO_BIG.into())),
+            _ => all_cards(c),
+        });
+        let (g, end) = sync_groups(&f, &book("", "t1", &[]), 9);
+        assert_eq!(g.iter().flat_map(hrefs).collect::<Vec<_>>(), ["a", "c", "d"].map(vcf));
+        assert_eq!(g.iter().flat_map(|g| g.index.clone()).collect::<Vec<_>>(), [(vcf("b"), "1".to_string())]);
+        let end = end.unwrap();
+        assert!(end.complete && nothing(&end));
+        assert_eq!(end.sync_token, "t2");
+    }
+
+    #[test]
+    fn an_empty_list_is_not_believed() {
+        let k: Vec<Known> = (0..60).map(|i| have(&format!("{i:02}"), "1")).collect();
+        let run = |cards: &dyn Fn(&Call) -> Answer, file: u16, stop: usize| {
+            let f = Fake::new(|c| match kind(c) {
+                "props" => props("t2", "c2"),
+                "etags" => multi(""),
+                "file" => Ok((file, String::new())),
+                _ => cards(c),
+            });
+            let (g, end) = sync_groups(&f, &book("c1", "", &k), stop);
+            (f.kinds(), g, end.unwrap())
+        };
+        // all there: the list was wrong
+        let (kinds, g, end) = run(&all_cards, 200, 9);
+        assert_eq!(kinds, ["props", "etags", "cards", "cards"]);
+        assert_eq!(g.iter().map(|g| g.fetched.len()).collect::<Vec<_>>(), [50, 10]);
+        assert!(nothing(&end) && !end.complete);
+        assert_eq!((end.sync_token.as_str(), end.ctag.as_str()), ("", ""));
+        // a 404 for each: gone. The groups say it, the end does not repeat it
+        let gone = |c: &Call| multi(&asked(c).iter().map(|h| bare(h, 404)).collect::<String>());
+        let (_, g, end) = run(&gone, 200, 9);
+        assert_eq!(g.iter().map(|g| g.removed.len()).collect::<Vec<_>>(), [50, 10]);
+        assert!(nothing(&end) && end.complete);
+        // left out of the answer (Nextcloud): one of each group by its address
+        let silent = |_: &Call| multi("");
+        let (kinds, g, end) = run(&silent, 404, 9);
+        assert_eq!(kinds, ["props", "etags", "cards", "cards", "file", "file"]);
+        assert_eq!((g.len(), end.removed.len(), end.complete, end.sync_token.as_str()), (0, 60, true, "t2"));
+        let (_, _, end) = run(&silent, 200, 9);
+        assert!(nothing(&end) && !end.complete);
+        // stopped: no question more
+        let (kinds, _, end) = run(&gone, 404, 1);
+        assert_eq!(kinds, ["props", "etags", "cards"]);
+        assert!(nothing(&end) && !end.complete);
+
+        for body in ["<html>sign in</html>", ""] {
+            let f = Fake::new(|c| if kind(c) == "props" { props("t2", "c2") } else { Ok((200, body.into())) });
+            assert!(matches!(sync_groups(&f, &book("c1", "", &k), 9).1, Err(DavError::Net(_))));
+        }
+    }
+
+    /// One card on a server that may turn one version into the other
+    struct OneCard {
+        /// given without a version, and for 4.0
+        plain: String,
+        four: (u16, String),
+        etag: String,
+        length: String,
+        /// the etag that the GETs say, in order: then `etag`
+        got: RefCell<Vec<String>>,
+        /// the status of the card, and of its address book
+        status: (u16, u16),
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl OneCard {
+        fn new(stored: &str, plain: &str, four: &str, etag: &str) -> Self {
+            OneCard { plain: plain.into(), four: (200, four.into()), etag: etag.into(), length: stored.len().to_string(), got: RefCell::default(), status: (207, 207), calls: RefCell::default() }
+        }
+        fn read(&self) -> Result<Option<(String, String)>, DavError> {
+            self.calls.borrow_mut().clear();
+            read_card(self, BOOK, "x.vcf")
+        }
+    }
+
+    impl Http for OneCard {
+        fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], _: &str) -> Result<Resp, String> {
+            let accept = headers.iter().find(|(k, _)| *k == "Accept").map(|(_, v)| *v).unwrap_or("");
+            self.calls.borrow_mut().push(format!("{method} {}{}", url.trim_start_matches(BOOK), accept.trim_start_matches("text/vcard; version=")).trim().to_string());
+            if method == "PROPFIND" {
+                let status = if url == BOOK { self.status.1 } else { self.status.0 };
+                let body = multi(&format!("<d:response><d:href>/x.vcf</d:href><d:propstat><d:prop><d:getetag>{}</d:getetag><d:getcontentlength>{}</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>", self.etag, self.length)).unwrap().1;
+                return Ok(Resp { status, body, ..Default::default() });
+            }
+            let mut got = self.got.borrow_mut();
+            let etag = if got.is_empty() { self.etag.clone() } else { got.remove(0) };
+            let (status, body) = if accept.is_empty() { (200, self.plain.clone()) } else { self.four.clone() };
+            Ok(Resp { status, body, etag, ..Default::default() })
+        }
+    }
+
+    const ONE: [&str; 2] = ["PROPFIND x.vcf", "GET x.vcf"];
+    const BOTH: [&str; 3] = ["PROPFIND x.vcf", "GET x.vcf", "GET x.vcf4.0"];
+
+    #[test]
+    fn reads_the_stored_version() {
+        let (v3, v4) = (vcard("3.0", "x"), vcard("4.0", "x"));
+        // what the server makes of it is longer
+        let (as3, as4) = (v3.replace("FN", "PRODID:-//Sabre\r\nFN"), v4.replace("FN", "PRODID:-//Sabre\r\nFN"));
+        let ok = |c: &OneCard, raw: &str| assert_eq!(c.read(), Ok(Some((c.etag.clone(), raw.to_string()))));
+
+        // a 4.0 card, given as 3.0 when no version is asked for
+        let c = OneCard::new(&v4, &as3, &v4, "\"e1\"");
+        ok(&c, &v4);
+        assert_eq!(*c.calls.borrow(), BOTH);
+        // a 3.0 card, given as 4.0 when that is asked for
+        let c = OneCard::new(&v3, &v3, &as4, "\"e1\"");
+        ok(&c, &v3);
+        assert_eq!(*c.calls.borrow(), ONE);
+        // neither fits: the server's own 3.0
+        let c = OneCard { length: "7".into(), ..OneCard::new(&v4, &as3, &as4, "\"e1\"") };
+        ok(&c, &as3);
+        // no such version there, or no length said
+        let c = OneCard { four: (406, String::new()), length: "7".into(), ..OneCard::new(&v3, &v3, "", "\"e1\"") };
+        ok(&c, &v3);
+        let c = OneCard { length: String::new(), ..OneCard::new(&v3, &v3, &as4, "\"e1\"") };
+        ok(&c, &v3);
+        assert_eq!(*c.calls.borrow(), ONE);
+        // bytes, not letters
+        let long = v4.replace("Ada", "Zoë");
+        let c = OneCard::new(&long, &long, "", "\"e1\"");
+        ok(&c, &long);
+        assert_eq!(*c.calls.borrow(), ONE);
+    }
+
+    #[test]
+    fn an_etag_that_is_the_md5_of_the_card() {
+        // Nextcloud: the 3.0 it makes can be as long as the 4.0 it has
+        let (v3, v4) = (vcard("3.0", "x"), vcard("4.0", "x"));
+        let md5 = |s: &str| format!("\"{:x}\"", md5::compute(s));
+        let c = OneCard::new(&v4, &v3, &v4, &md5(&v4));
+        assert_eq!(c.read(), Ok(Some((md5(&v4), v4.clone()))));
+        assert_eq!(*c.calls.borrow(), BOTH);
+        let c = OneCard::new(&v3, &v3, &v4, &md5(&v3));
+        assert_eq!(c.read(), Ok(Some((md5(&v3), v3.clone()))));
+        assert_eq!(*c.calls.borrow(), ONE);
+        // it only looks like one: then the length counts
+        let c = OneCard::new(&v3, &v3, &v4.replace("FN", "X:y\r\nFN"), &md5("other"));
+        assert_eq!(c.read(), Ok(Some((md5("other"), v3.clone()))));
+    }
+
+    #[test]
+    fn a_card_that_changes_while_it_is_read() {
+        let v3 = vcard("3.0", "x");
+        let new = |got: &[&str]| OneCard { got: RefCell::new(got.iter().map(|s| s.to_string()).collect()), ..OneCard::new(&v3, &v3, "", "\"e2\"") };
+        let good = Ok(Some(("\"e2\"".to_string(), v3.clone())));
+        let c = new(&["\"e1\""]);
+        assert_eq!(c.read(), good);
+        assert_eq!(*c.calls.borrow(), [ONE, ONE].concat());
+        let c = new(&["\"e3\"", "\"e4\""]);
+        assert!(matches!(c.read(), Err(DavError::Net(_))));
+        assert_eq!(c.calls.borrow().len(), 4);
+        // the same one as written by a web server that packs, or left out
+        for e in ["W/\"e2\"", "\"e2-gzip\"", ""] {
+            let c = new(&[e]);
+            assert_eq!(c.read(), good, "{e}");
+            assert_eq!(*c.calls.borrow(), ONE);
+        }
+    }
+
+    #[test]
+    fn a_card_that_is_not_there() {
+        let v3 = vcard("3.0", "x");
+        let with = |card, book| OneCard { status: (card, book), ..OneCard::new(&v3, &v3, "", "\"e\"") };
+        let c = with(404, 207);
+        assert_eq!(c.read(), Ok(None));
+        assert_eq!(*c.calls.borrow(), ["PROPFIND x.vcf", "PROPFIND"]);
+        assert_eq!(with(410, 207).read(), Ok(None));
+        // the whole address book is gone: that says nothing of the card
+        assert_eq!(with(404, 404).read(), Err(DavError::NotFound));
+        assert_eq!(with(503, 207).read(), Err(DavError::Status(503)));
+        assert_eq!(with(401, 207).read(), Err(DavError::Auth));
+        // a sign-in page is no card
+        let page = OneCard::new("<html>", "<html>", "<html>", "\"e\"");
+        assert!(matches!(page.read(), Err(DavError::Net(_))));
     }
 }

@@ -1,6 +1,6 @@
 //! Plain WebDAV over HTTP: requests with redirects followed by hand, and
 //! the multistatus replies read into flat entries. No interface code;
-//! CalDAV (and later CardDAV) build on it. The types compile in every
+//! CalDAV and CardDAV build on it. The types compile in every
 //! build; only the network (`Basic`) and the XML reader need `native`.
 
 /// One HTTP answer, whatever the status
@@ -133,12 +133,18 @@ pub struct Entry {
     /// `#RRGGBB`, or empty
     pub color: String,
     pub is_calendar: bool,
+    pub is_book: bool,
     pub has_vevent: bool,
     pub writable: bool,
-    /// `calendar-data`
+    /// `calendar-data` or `address-data`
     pub data: String,
+    /// `getcontentlength`
+    pub length: Option<u64>,
     pub principal: String,
+    /// `calendar-home-set`
     pub home: String,
+    /// `addressbook-home-set`
+    pub book_home: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -150,6 +156,7 @@ pub struct Multi {
 
 const NS_DAV: &str = "DAV:";
 const NS_CAL: &str = "urn:ietf:params:xml:ns:caldav";
+const NS_CARD: &str = "urn:ietf:params:xml:ns:carddav";
 const NS_CS: &str = "http://calendarserver.org/ns/";
 const NS_APPLE: &str = "http://apple.com/ns/ical/";
 
@@ -225,7 +232,11 @@ pub fn parse_multi(xml: &str) -> Result<Multi, String> {
                     (NS_DAV, "getetag") => e.etag = t(),
                     (NS_DAV, "sync-token") => e.sync_token = t(),
                     (NS_DAV, "displayname") => e.name = t(),
-                    (NS_DAV, "resourcetype") => e.is_calendar = child(&p, NS_CAL, "calendar").is_some(),
+                    (NS_DAV, "resourcetype") => {
+                        e.is_calendar = child(&p, NS_CAL, "calendar").is_some();
+                        e.is_book = child(&p, NS_CARD, "addressbook").is_some();
+                    }
+                    (NS_DAV, "getcontentlength") => e.length = t().parse().ok(),
                     (NS_DAV, "current-user-principal") => e.principal = href_in(&p),
                     (NS_DAV, "current-user-privilege-set") => {
                         e.writable = p.descendants().any(|d| is(&d, NS_DAV, "write") || is(&d, NS_DAV, "write-content") || is(&d, NS_DAV, "all"));
@@ -235,8 +246,9 @@ pub fn parse_multi(xml: &str) -> Result<Multi, String> {
                     (NS_CAL, "supported-calendar-component-set") => {
                         e.has_vevent = p.children().any(|c| is(&c, NS_CAL, "comp") && c.attribute("name").is_some_and(|v| v.eq_ignore_ascii_case("VEVENT")));
                     }
-                    (NS_CAL, "calendar-data") => e.data = text(&p),
+                    (NS_CAL, "calendar-data") | (NS_CARD, "address-data") => e.data = text(&p),
                     (NS_CAL, "calendar-home-set") => e.home = href_in(&p),
+                    (NS_CARD, "addressbook-home-set") => e.book_home = href_in(&p),
                     _ => {}
                 }
             }
@@ -509,6 +521,33 @@ mod tests {
         let own = by_href(&m, "/Default/");
         assert!(own.writable && own.has_vevent);
         assert_eq!(own.color, "#3a429c");
+    }
+
+    #[test]
+    fn multi_reads_address_books() {
+        let m = parse_multi(&fixture("nextcloud-books.xml")).unwrap();
+        let c = by_href(&m, "/users/test/contacts/");
+        assert!(c.is_book && !c.is_calendar && c.writable);
+        assert_eq!((c.name.as_str(), c.ctag.as_str(), c.sync_token.as_str()), ("Contacts", "2", "http://sabre.io/ns/sync/2"));
+        assert!(!by_href(&m, "/users/test/").is_book);
+        // the right to set its properties is not the right to write in it
+        let all = by_href(&m, "--system/");
+        assert!(all.is_book && !all.writable);
+        let m = parse_multi(&fixture("radicale-books.xml")).unwrap();
+        assert!(by_href(&m, "/test/work/").is_book);
+        let cal = by_href(&m, "/test/personal/");
+        assert!(cal.is_calendar && !cal.is_book);
+    }
+
+    #[test]
+    fn multi_reads_a_card() {
+        let x = r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:response><d:href>/a.vcf</d:href><d:propstat>
+            <d:prop><d:getcontentlength>139</d:getcontentlength><c:address-data>BEGIN:VCARD</c:address-data><c:addressbook-home-set><d:href>/books/</d:href></c:addressbook-home-set></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#;
+        let e = parse_multi(x).unwrap().entries.remove(0);
+        assert_eq!((e.length, e.data.as_str(), e.book_home.as_str(), e.home.as_str()), (Some(139), "BEGIN:VCARD", "/books/", ""));
+        let e = parse_multi(&x.replace("139", "")).unwrap().entries.remove(0);
+        assert_eq!(e.length, None);
     }
 
     #[test]

@@ -1,0 +1,34 @@
+<!-- not recorded: written by hand from RFC 6352, RFC 6578 and what CardDAV clients say of iCloud -->
+<multistatus xmlns="DAV:">
+  <response>
+    <href>/1234567890/carddavhome/</href>
+    <propstat>
+      <prop>
+        <resourcetype><collection/></resourcetype>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/1234567890/carddavhome/card/</href>
+    <propstat>
+      <prop>
+        <resourcetype><collection/><addressbook xmlns="urn:ietf:params:xml:ns:carddav"/></resourcetype>
+        <getctag xmlns="http://calendarserver.org/ns/">HwoQEgwAAABZ8vJ9BBBBBBBBBBB=</getctag>
+        <sync-token>HwoQEgwAAABZ8vJ9BBBBBBBBBBAYAhgAIhYIz9</sync-token>
+        <current-user-privilege-set>
+          <privilege><all/></privilege>
+          <privilege><read/></privilege>
+          <privilege><write/></privilege>
+        </current-user-privilege-set>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+    <propstat>
+      <prop>
+        <displayname/>
+      </prop>
+      <status>HTTP/1.1 404 Not Found</status>
+    </propstat>
+  </response>
+</multistatus>
