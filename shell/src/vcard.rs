@@ -1,10 +1,41 @@
 //! vCard (.vcf) files: the way contacts move between phones. Reads 2.1,
 //! 3.0 and 4.0 (the name and every phone number with its kind), writes 3.0,
-//! the version every Android and iPhone imports. The same code is meant for
-//! CardDAV sync later. Plain text work, no interface: the callers run it off
-//! the interface thread.
+//! the version every Android and iPhone imports. For CardDAV it also changes
+//! one card of another app (`patch`) and leaves the rest of it as it is.
+//! Plain text work, no interface: the callers run it off the interface
+//! thread.
 
-use crate::store::{Contact, PhoneNumber};
+use crate::store::{same_number, Contact, PhoneNumber};
+use serde::{Deserialize, Serialize};
+
+/// What the phone shows of a card
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Shown {
+    pub name: String,
+    pub numbers: Vec<PhoneNumber>,
+}
+
+/// A number the person wants. `from`: its place in the numbers before;
+/// None: new
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Wanted {
+    pub number: String,
+    pub label: String,
+    pub from: Option<usize>,
+}
+
+/// A contact as the person wants it
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Edit {
+    pub name: String,
+    pub numbers: Vec<Wanted>,
+}
+
+impl Edit {
+    pub fn shown(&self) -> Shown {
+        Shown { name: self.name.clone(), numbers: self.numbers.iter().map(|n| PhoneNumber::new(&n.number, &n.label)).collect() }
+    }
+}
 
 /// The contacts in a .vcf file. A card with no phone number is left out
 /// (a contact here is reached by its number); a card with no name is named
@@ -12,40 +43,36 @@ use crate::store::{Contact, PhoneNumber};
 pub fn parse(text: &str) -> Vec<Contact> {
     let mut out = Vec::new();
     let mut card: Option<Card> = None;
-    for line in logical_lines(text) {
-        let Some((head, value)) = split_value(&line) else { continue };
-        let mut parts = head.split(';');
-        let prop = parts.next().unwrap_or("");
-        // "item1.TEL" (Apple): the group before the dot is not needed
-        let prop = prop.rsplit('.').next().unwrap_or(prop).to_ascii_uppercase();
-        let params: Vec<&str> = parts.collect();
-        match prop.as_str() {
-            "BEGIN" if value.trim().eq_ignore_ascii_case("VCARD") => card = Some(Card::default()),
-            "END" if value.trim().eq_ignore_ascii_case("VCARD") => {
-                if let Some(c) = card.take().and_then(Card::finish) {
-                    out.push(c);
-                }
-            }
-            _ => {
-                let Some(c) = card.as_mut() else { continue };
-                match prop.as_str() {
-                    "FN" => c.full = text_value(&params, value),
-                    "N" => c.n = text_value(&params, value),
-                    "ORG" => c.org = text_value(&params, value),
-                    "TEL" => {
-                        let raw = text_value(&params, value);
-                        // 4.0 may write the number as a link: tel:+39...
-                        let num = raw.trim().trim_start_matches("tel:").trim().to_string();
-                        if !num.is_empty() {
-                            c.numbers.push(PhoneNumber::new(&num, label(&params)));
-                        }
-                    }
-                    _ => {}
-                }
-            }
+    for line in lines(text) {
+        let Some(p) = prop(&line.text) else { continue };
+        if p.is("BEGIN", "VCARD") {
+            card = Some(Card::default());
+        } else if p.is("END", "VCARD") {
+            out.extend(card.take().and_then(Card::finish));
+        } else if let Some(c) = card.as_mut() {
+            c.add(&p);
         }
     }
     out
+}
+
+/// The first card in `raw`: its UID ("" with none) and what the phone shows.
+/// No number is fine. None: not a card
+pub fn read(raw: &str) -> Option<(String, Shown)> {
+    let mut card: Option<Card> = None;
+    for line in lines(raw) {
+        let Some(p) = prop(&line.text) else { continue };
+        if p.is("BEGIN", "VCARD") {
+            card = Some(Card::default());
+        } else if let Some(mut c) = card.take() {
+            if p.is("END", "VCARD") {
+                return Some((std::mem::take(&mut c.uid), c.shown()));
+            }
+            c.add(&p);
+            card = Some(c);
+        }
+    }
+    None
 }
 
 #[derive(Default)]
@@ -54,23 +81,50 @@ struct Card {
     /// N: family;given;middle;prefix;suffix (still escaped)
     n: String,
     org: String,
+    uid: String,
     numbers: Vec<PhoneNumber>,
 }
 
+/// Where a number is in a list, however it is written
+fn place(list: &[PhoneNumber], number: &str) -> Option<usize> {
+    list.iter().position(|x| same_number(&x.number, number))
+}
+
 impl Card {
+    fn add(&mut self, p: &Prop) {
+        match p.name.as_str() {
+            "FN" => self.full = p.text(),
+            "N" => self.n = p.text(),
+            "ORG" => self.org = p.text(),
+            "UID" => self.uid = p.value.trim().to_string(),
+            "TEL" => {
+                let num = p.number();
+                if !num.is_empty() {
+                    self.numbers.push(PhoneNumber::new(&num, label(&p.params)));
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn finish(self) -> Option<Contact> {
+        let s = self.shown();
+        (!s.numbers.is_empty()).then(|| Contact::new(&s.name, s.numbers))
+    }
+
+    fn shown(self) -> Shown {
         let mut numbers: Vec<PhoneNumber> = Vec::new();
         for n in self.numbers {
-            if !numbers.iter().any(|x| crate::store::same_number(&x.number, &n.number)) {
+            if place(&numbers, &n.number).is_none() {
                 numbers.push(n);
             }
         }
-        let first = numbers.first()?.number.clone();
         let name = [unescape(&self.full), name_from_n(&self.n), unescape(&self.org).replace(';', " ").trim().to_string()]
             .into_iter()
             .find(|s| !s.trim().is_empty())
-            .unwrap_or(first);
-        Some(Contact::new(name.trim(), numbers))
+            .or_else(|| numbers.first().map(|n| n.number.clone()))
+            .unwrap_or_default();
+        Shown { name: name.trim().to_string(), numbers }
     }
 }
 
@@ -81,61 +135,170 @@ fn name_from_n(n: &str) -> String {
     [get(3), get(1), get(2), get(0), get(4)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+const MOBILE: &[&str] = &["cell", "mobile", "iphone"];
+const OTHER: &[&str] = &["fax", "pager", "car", "isdn", "modem", "bbs", "video", "textphone", "main"];
+
 /// The kind of a number from its TYPE parameters: "TEL;TYPE=CELL",
 /// "TEL;CELL;VOICE" (2.1), "TEL;TYPE=\"work,voice\"" (4.0)
 fn label(params: &[&str]) -> &'static str {
-    let mut types: Vec<String> = Vec::new();
-    for p in params {
-        let (k, v) = match p.split_once('=') {
-            Some((k, v)) => (k.trim().to_ascii_uppercase(), v),
-            None => ("TYPE".to_string(), *p),
-        };
-        if k == "TYPE" {
-            types.extend(v.trim_matches('"').split(',').map(|t| t.trim().to_ascii_lowercase()));
-        }
-    }
-    let has = |w: &[&str]| types.iter().any(|t| w.contains(&t.as_str()));
-    if has(&["cell", "mobile", "iphone"]) {
-        "mobile"
-    } else if has(&["fax", "pager", "car", "isdn", "modem", "bbs", "video", "textphone", "main"]) {
-        "other"
-    } else if has(&["home"]) {
-        "home"
-    } else if has(&["work"]) {
-        "work"
-    } else if types.iter().all(|t| matches!(t.as_str(), "pref" | "text" | "msg" | "")) {
-        // no kind at all: a mobile, as most numbers are today
-        "mobile"
-    } else {
-        // "voice" alone (how Android writes "other"), or a word we do not know
-        "other"
+    let words: Vec<String> = params.iter().filter_map(|p| type_param(p)).flat_map(|(_, v)| v.split(',')).map(word).collect();
+    kind(&words).0
+}
+
+/// A TYPE parameter, cut where its words start: "TYPE=" and "a,b". A 2.1
+/// one is only a word
+fn type_param(p: &str) -> Option<(&str, &str)> {
+    match p.split_once('=') {
+        Some((k, _)) => k.trim().eq_ignore_ascii_case("TYPE").then(|| p.split_at(k.len() + 1)),
+        None => Some(("", p)),
     }
 }
 
-/// The file as whole lines: folded lines joined (3.0/4.0: a line that
-/// starts with a space or a tab goes on the one before), and 2.1
-/// quoted-printable soft breaks (a line ending in "=") joined too
-fn logical_lines(text: &str) -> Vec<String> {
-    let text = text.trim_start_matches('\u{feff}');
-    let mut out: Vec<String> = Vec::new();
-    let mut soft = false;
-    for raw in text.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if soft {
-            if let Some(last) = out.last_mut() {
-                last.pop(); // the "=" of the soft break
-                last.push_str(line.trim_start());
-            }
-        } else if (line.starts_with(' ') || line.starts_with('\t')) && !out.is_empty() {
-            out.last_mut().unwrap().push_str(&line[1..]);
-        } else {
-            out.push(line.to_string());
-        }
-        let last = out.last().map(|s| s.as_str()).unwrap_or("");
-        soft = last.ends_with('=') && is_qp(last);
+/// A word of a TYPE, to compare
+fn word(w: &str) -> String {
+    bare(w).to_ascii_lowercase()
+}
+
+fn bare(w: &str) -> &str {
+    w.trim().trim_matches('"').trim()
+}
+
+/// The kind that the words of a TYPE stand for, and which words decided it
+fn kind(words: &[String]) -> (&'static str, &'static [&'static str]) {
+    let has = |w: &[&str]| words.iter().any(|t| w.contains(&t.as_str()));
+    if has(MOBILE) {
+        ("mobile", MOBILE)
+    } else if has(OTHER) {
+        ("other", OTHER)
+    } else if has(&["home"]) {
+        ("home", &["home"])
+    } else if has(&["work"]) {
+        ("work", &["work"])
+    } else if words.iter().all(|t| matches!(t.as_str(), "pref" | "text" | "msg" | "")) {
+        // no kind at all: a mobile, as most numbers are today
+        ("mobile", &[])
+    } else {
+        // "voice" alone (how Android writes "other"), or a word we do not know
+        ("other", &["voice"])
     }
-    out.retain(|l| !l.trim().is_empty());
+}
+
+/// The word this phone writes for a kind
+fn type_word(label: &str) -> &'static str {
+    match label {
+        "home" => "HOME",
+        "work" => "WORK",
+        "other" => "VOICE",
+        _ => "CELL",
+    }
+}
+
+/// A line of the file with the lines that continue it: as it is written,
+/// line end included, and as it reads
+struct Line<'a> {
+    raw: &'a str,
+    text: String,
+}
+
+/// The file as whole lines: folded lines joined (3.0/4.0: a line that
+/// starts with a space or a tab goes on the one before), and
+/// quoted-printable soft breaks (a line ending in "=") joined too
+fn lines(text: &str) -> Vec<Line<'_>> {
+    let mut out: Vec<Line> = Vec::new();
+    let mut soft = false;
+    // where the line being read starts, and where the next one does
+    let (mut start, mut next) = (0, 0);
+    for seg in text.split('\n') {
+        let from = next;
+        next = (from + seg.len() + 1).min(text.len());
+        let mut line = seg.strip_suffix('\r').unwrap_or(seg);
+        if from == 0 {
+            line = line.trim_start_matches('\u{feff}');
+        }
+        match out.last_mut() {
+            Some(last) if soft => {
+                last.text.pop(); // the "=" of the soft break
+                last.text.push_str(line.trim_start());
+                last.raw = &text[start..next];
+            }
+            Some(last) if line.starts_with([' ', '\t']) => {
+                last.text.push_str(&line[1..]);
+                last.raw = &text[start..next];
+            }
+            _ => {
+                start = from;
+                out.push(Line { raw: &text[start..next], text: line.to_string() });
+            }
+        }
+        soft = out.last().is_some_and(|l| l.text.ends_with('=') && is_qp(&l.text));
+    }
     out
+}
+
+/// A line cut in its pieces
+struct Prop<'a> {
+    /// The name as written, with the group: "item1.TEL" (Apple)
+    full: &'a str,
+    group: &'a str,
+    /// In capitals, without the group
+    name: String,
+    params: Vec<&'a str>,
+    value: &'a str,
+}
+
+fn prop(line: &str) -> Option<Prop<'_>> {
+    let (head, value) = split_value(line)?;
+    let mut quoted = false;
+    let mut parts = head.split(|c| {
+        quoted ^= c == '"';
+        c == ';' && !quoted
+    });
+    let full = parts.next().unwrap_or("");
+    let (group, name) = full.rsplit_once('.').unwrap_or(("", full));
+    Some(Prop { full, group, name: name.to_ascii_uppercase(), params: parts.collect(), value })
+}
+
+impl Prop<'_> {
+    fn is(&self, name: &str, value: &str) -> bool {
+        self.name == name && self.value.trim().eq_ignore_ascii_case(value)
+    }
+
+    fn text(&self) -> String {
+        text_value(&self.params, self.value)
+    }
+
+    /// The number of a TEL. 4.0 may write it as a link: tel:+39...
+    fn number(&self) -> String {
+        self.text().trim().trim_start_matches("tel:").trim().to_string()
+    }
+
+    /// The line with another value, given escaped. It is plain text now, so
+    /// the parameters of quoted-printable go
+    fn with(&self, value: &str) -> String {
+        let mut params: Vec<String> = self.params.iter().map(|p| p.to_string()).collect();
+        self.plain(&mut params);
+        self.line(&params, value)
+    }
+
+    fn plain(&self, params: &mut Vec<String>) {
+        if says_qp(&self.params) {
+            params.retain(|p| {
+                let p = p.to_ascii_uppercase();
+                p != "QUOTED-PRINTABLE" && !p.starts_with("ENCODING=") && !p.starts_with("CHARSET=")
+            });
+        }
+    }
+
+    fn line(&self, params: &[String], value: &str) -> String {
+        let mut out = self.full.to_string();
+        for p in params {
+            out.push(';');
+            out.push_str(p);
+        }
+        out.push(':');
+        out.push_str(value);
+        out
+    }
 }
 
 fn is_qp(line: &str) -> bool {
@@ -160,10 +323,10 @@ fn split_value(line: &str) -> Option<(&str, &str)> {
 /// A text value, decoded: quoted-printable and the charset of old phones
 /// (2.1); the escapes are kept, for N and ORG to split on
 fn text_value(params: &[&str], value: &str) -> String {
-    let upper: Vec<String> = params.iter().map(|p| p.to_ascii_uppercase()).collect();
-    if !upper.iter().any(|p| p == "QUOTED-PRINTABLE" || p == "ENCODING=QUOTED-PRINTABLE") {
+    if !says_qp(params) {
         return value.to_string();
     }
+    let upper: Vec<String> = params.iter().map(|p| p.to_ascii_uppercase()).collect();
     let bytes = qp_decode(value);
     let latin = upper.iter().any(|p| p.starts_with("CHARSET=") && !p.contains("UTF-8") && !p.contains("UTF8"));
     match String::from_utf8(bytes) {
@@ -172,6 +335,10 @@ fn text_value(params: &[&str], value: &str) -> String {
         Ok(s) => s.bytes().map(|b| b as char).collect(),
         Err(e) => e.into_bytes().into_iter().map(|b| b as char).collect(),
     }
+}
+
+fn says_qp(params: &[&str]) -> bool {
+    params.iter().any(|p| p.eq_ignore_ascii_case("QUOTED-PRINTABLE") || p.eq_ignore_ascii_case("ENCODING=QUOTED-PRINTABLE"))
 }
 
 fn qp_decode(s: &str) -> Vec<u8> {
@@ -212,6 +379,9 @@ fn split_unescaped(s: &str, sep: char) -> Vec<String> {
         } else {
             out.last_mut().unwrap().push(ch);
         }
+    }
+    if esc {
+        out.last_mut().unwrap().push('\\');
     }
     out
 }
@@ -271,17 +441,489 @@ pub fn write(contacts: &[Contact]) -> String {
         fold(&format!("FN:{}", escape(&c.name)), &mut out);
         fold(&format!("N:;{};;;", escape(&c.name)), &mut out);
         for n in &c.numbers {
-            let t = match n.label.as_str() {
-                "home" => "HOME",
-                "work" => "WORK",
-                "other" => "VOICE",
-                _ => "CELL",
-            };
-            fold(&format!("TEL;TYPE={t}:{}", n.number), &mut out);
+            fold(&tel_line(n), &mut out);
         }
         out.push_str("END:VCARD\r\n");
     }
     out
+}
+
+fn tel_line(n: &PhoneNumber) -> String {
+    format!("TEL;TYPE={}:{}", type_word(&n.label), n.number)
+}
+
+/// A new card for the server, 3.0
+pub fn write_card(uid: &str, want: &Shown) -> String {
+    // a line break in a value would start a line of its own
+    let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
+    let mut out = String::from("BEGIN:VCARD\r\nVERSION:3.0\r\n");
+    fold(&format!("FN:{}", escape(&want.name)), &mut out);
+    fold(&format!("N:{}", new_n(&want.name)), &mut out);
+    fold(&format!("UID:{}", clean(uid)), &mut out);
+    for n in &want.numbers {
+        fold(&tel_line(&PhoneNumber::new(&clean(&n.number), &n.label)), &mut out);
+    }
+    out.push_str("END:VCARD\r\n");
+    out
+}
+
+/// `raw` (a card as a server keeps it) changed from `before`, what `read`
+/// gives for it, to `want`. Only the lines that must change do, the others
+/// stay byte for byte. None when the result does not read as `want`, when
+/// `before` is not this card (the places in `want` count on it), for
+/// version 2.1, and for a text that is not one card
+pub fn patch(raw: &str, before: &Shown, want: &Edit) -> Option<String> {
+    let lines = lines(raw);
+    let props: Vec<Option<Prop>> = lines.iter().map(|l| prop(&l.text)).collect();
+    let all = |name: &str| -> Vec<usize> { (0..props.len()).filter(|&i| props[i].as_ref().is_some_and(|p| p.is(name, "VCARD"))).collect() };
+    let (&[begin], &[end]) = (&all("BEGIN")[..], &all("END")[..]) else { return None };
+    let old = props.iter().flatten().any(|p| p.name == "VERSION" && p.value.trim().starts_with('2'));
+    if old || begin > end || read(raw)?.1 != *before {
+        return None;
+    }
+    // where each number of the card goes
+    let mut to: Vec<Option<&Wanted>> = vec![None; before.numbers.len()];
+    for w in &want.numbers {
+        if let Some(i) = w.from {
+            if to.get_mut(i)?.replace(w).is_some() {
+                return None;
+            }
+        }
+    }
+    let card = Patch { lines: &lines, props: &props, begin, end };
+    let shown = want.shown();
+    let good = |rename| Some(card.write(before, want, &to, rename)).filter(|out| read(out).is_some_and(|(_, s)| s == shown));
+    // a card with no name shows its first number: when that one changes, the
+    // name shown must be written to stay
+    good(before.name != want.name).or_else(|| good(true))
+}
+
+struct Patch<'a> {
+    lines: &'a [Line<'a>],
+    props: &'a [Option<Prop<'a>>],
+    /// The BEGIN and the END of the card
+    begin: usize,
+    end: usize,
+}
+
+impl Patch<'_> {
+    fn write(&self, before: &Shown, want: &Edit, to: &[Option<&Wanted>], rename: bool) -> String {
+        // the new text of a line; None: the line goes
+        let mut new: Vec<(usize, Option<String>)> = Vec::new();
+        let mut added = Vec::new();
+        if rename {
+            self.rename(&before.name, &want.name, &mut new, &mut added);
+        }
+        self.renumber(before, to, &mut new);
+        added.extend(want.numbers.iter().filter(|w| w.from.is_none()).map(|w| tel_line(&PhoneNumber::new(&w.number, &w.label))));
+
+        let mut out = String::new();
+        for (i, l) in self.lines.iter().enumerate() {
+            if i == self.end {
+                for a in &added {
+                    push_line(a, self.lines[self.begin].raw, &mut out);
+                }
+            }
+            match new.iter().find(|(at, _)| *at == i) {
+                Some((_, Some(text))) => push_line(text, l.raw, &mut out),
+                Some((_, None)) => {}
+                None => out.push_str(l.raw),
+            }
+        }
+        out
+    }
+
+    /// The lines of the card with this name
+    fn named(&self, name: &str) -> Vec<(usize, &Prop<'_>)> {
+        (self.begin..self.end).filter_map(|i| self.props[i].as_ref().filter(|p| p.name == name).map(|p| (i, p))).collect()
+    }
+
+    /// The line `read` takes, the last one, and its copies
+    fn read_ones(&self, name: &str) -> Vec<(usize, &Prop<'_>)> {
+        let mut all = self.named(name);
+        if let Some(text) = all.last().map(|(_, p)| p.text()) {
+            all.retain(|(_, p)| p.text() == text);
+        }
+        all
+    }
+
+    fn renumber(&self, before: &Shown, to: &[Option<&Wanted>], new: &mut Vec<(usize, Option<String>)>) {
+        let mut groups = Vec::new();
+        for (i, p) in self.named("TEL") {
+            let number = p.number();
+            let Some(at) = place(&before.numbers, &number).filter(|_| !number.is_empty()) else { continue };
+            let Some(w) = to[at] else {
+                new.push((i, None));
+                groups.push(p.group);
+                continue;
+            };
+            let (old, want) = (&before.numbers[at], PhoneNumber::new(&w.number, &w.label));
+            let mut params: Vec<String> = p.params.iter().map(|x| x.to_string()).collect();
+            let mut value = p.value.to_string();
+            // a line that has the number a second time can have a kind that
+            // was never shown: that one stays
+            let kind = want.label != old.label && label(&p.params) == old.label;
+            if kind {
+                retype(&mut params, &want.label);
+            }
+            let digits = want.number != old.number && want.number != number;
+            if digits {
+                p.plain(&mut params);
+                value = tel_value(p, &mut params, &want.number);
+            }
+            if kind || digits {
+                new.push((i, Some(p.line(&params, &value))));
+            }
+        }
+        // the Apple label of a number that went, unless its group has more
+        for g in groups.into_iter().filter(|g| !g.is_empty()) {
+            let of_group = (self.begin..self.end).filter(|&i| self.props[i].as_ref().is_some_and(|p| p.group.eq_ignore_ascii_case(g)));
+            let left: Vec<usize> = of_group.filter(|i| !new.iter().any(|(at, text)| at == i && text.is_none())).collect();
+            if left.iter().all(|&i| self.props[i].as_ref().is_some_and(|p| p.name == "X-ABLABEL")) {
+                new.extend(left.into_iter().map(|i| (i, None)));
+            }
+        }
+    }
+
+    fn rename(&self, old: &str, name: &str, new: &mut Vec<(usize, Option<String>)>, added: &mut Vec<String>) {
+        let full = self.read_ones("FN");
+        if full.is_empty() {
+            added.push(format!("FN:{}", escape(name)));
+        }
+        new.extend(full.iter().map(|(i, p)| (*i, Some(p.with(&escape(name))))));
+
+        let orgs = self.named("ORG");
+        if !orgs.is_empty() && self.named("X-ABSHOWAS").iter().any(|(_, p)| p.value.trim().eq_ignore_ascii_case("COMPANY")) {
+            let first = |p: &Prop| split_unescaped(&p.text(), ';').first().map(|s| unescape(s).trim().to_string());
+            let mut mine: Vec<_> = orgs.iter().filter(|(_, p)| first(p).as_deref() == Some(old)).collect();
+            if mine.is_empty() {
+                mine.extend(orgs.last());
+            }
+            for (i, p) in mine {
+                let mut parts = split_unescaped(&p.text(), ';');
+                parts[0] = escape(name);
+                new.push((*i, Some(p.with(&parts.join(";")))));
+            }
+            return;
+        }
+        for (i, p) in self.read_ones("N") {
+            let text = p.text();
+            let changed = change_n(&text, old, name).unwrap_or_else(|| new_n(name));
+            if changed != text {
+                new.push((i, Some(p.with(&changed))));
+            }
+        }
+    }
+}
+
+/// `text` folded, with the line end that `like` has
+fn push_line(text: &str, like: &str, out: &mut String) {
+    let mut line = String::new();
+    fold(text, &mut line);
+    out.push_str(line.trim_end_matches("\r\n"));
+    out.push_str(if like.ends_with("\r\n") { "\r\n" } else { "\n" });
+}
+
+/// The value of a TEL with another number: a link stays a link. One with a
+/// space or the like in it is no link, so it is written as text
+fn tel_value(p: &Prop, params: &mut Vec<String>, number: &str) -> String {
+    let uri = |x: &str| x.split_once('=').is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("VALUE") && bare(v).eq_ignore_ascii_case("uri"));
+    let link = p.text().trim().starts_with("tel:") || p.params.iter().any(|x| uri(x));
+    if link && number.chars().all(|c| c.is_ascii_alphanumeric() || "+-.()*;=".contains(c)) {
+        return format!("tel:{number}");
+    }
+    params.retain(|x| !uri(x));
+    number.to_string()
+}
+
+/// Makes the TYPE parameters say `want`: only the words that decide the kind
+/// are replaced, VOICE, PREF and words we do not know stay
+fn retype(params: &mut Vec<String>, want: &str) {
+    struct Type {
+        at: usize,
+        start: String,
+        quoted: bool,
+        words: Vec<Option<String>>,
+    }
+    let mut types: Vec<Type> = Vec::new();
+    for (at, p) in params.iter().enumerate() {
+        let Some((start, v)) = type_param(p) else { continue };
+        // one pair of quotes around all the words, or none that we touch
+        let inner = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).filter(|v| !v.contains('"'));
+        types.push(Type { at, start: start.into(), quoted: inner.is_some(), words: inner.unwrap_or(v).split(',').map(|w| Some(w.to_string())).collect() });
+    }
+    let left = |types: &[Type]| -> Vec<String> { types.iter().flat_map(|t| t.words.iter().flatten()).map(|w| word(w)).collect() };
+    let new = type_word(want);
+
+    let mut gone = kind(&left(&types)).1;
+    // the first word that goes: which parameter, which word, how it was written
+    let mut spot: Option<(usize, usize, String)> = None;
+    loop {
+        for (i, t) in types.iter_mut().enumerate() {
+            for (j, w) in t.words.iter_mut().enumerate() {
+                if let Some(was) = w.take_if(|w| gone.contains(&word(w).as_str())) {
+                    if spot.as_ref().is_none_or(|s| (i, j) < (s.0, s.1)) {
+                        spot = Some((i, j, was));
+                    }
+                }
+            }
+        }
+        // what is left can still say another kind: a mobile of the office
+        let mut with = left(&types);
+        with.push(new.to_ascii_lowercase());
+        let (now, by) = kind(&with);
+        if now == want || by.is_empty() {
+            break;
+        }
+        gone = by;
+    }
+    let rest = left(&types);
+    let said = match want {
+        "mobile" => rest.iter().any(|w| MOBILE.contains(&w.as_str())),
+        _ => kind(&rest).0 == want,
+    };
+    match &spot {
+        _ if said => {}
+        Some((i, j, was)) => {
+            // quotes and small letters as they were there
+            let small = !was.chars().any(|c| c.is_ascii_uppercase());
+            let new = if small { new.to_ascii_lowercase() } else { new.to_string() };
+            types[*i].words[*j] = Some(was.replacen(bare(was), &new, 1));
+        }
+        None => params.push(format!("TYPE={new}")),
+    }
+    for t in types.iter().rev().filter(|_| spot.is_some()) {
+        let words: Vec<&str> = t.words.iter().flatten().map(|w| w.as_str()).collect();
+        if words.is_empty() {
+            params.remove(t.at);
+        } else {
+            let q = if t.quoted { "\"" } else { "" };
+            params[t.at] = format!("{}{q}{}{q}", t.start, words.join(","));
+        }
+    }
+}
+
+/// N for a name with nothing to go by: the last word is the family name
+fn new_n(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let (family, given) = match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() => (*last, rest.join(" ")),
+        _ => ("", words.concat()),
+    };
+    format!("{};{};;;", escape(family), escape(&given))
+}
+
+/// One part of N as it is written: each word with what is before it (a
+/// space, or the comma of a list)
+struct Part {
+    words: Vec<(String, String)>,
+    tail: String,
+}
+
+fn part(raw: &str) -> Part {
+    let mut words = Vec::new();
+    let (mut sep, mut cur) = (String::new(), String::new());
+    let mut it = raw.chars();
+    while let Some(c) = it.next() {
+        let mut piece = String::from(c);
+        let mut between = c == ',' || c.is_whitespace();
+        if c == '\\' {
+            let next = it.next();
+            piece.extend(next);
+            between = matches!(next, Some('n' | 'N'));
+        }
+        if !between {
+            cur.push_str(&piece);
+            continue;
+        }
+        if !cur.is_empty() {
+            words.push((std::mem::take(&mut sep), std::mem::take(&mut cur)));
+        }
+        sep.push_str(&piece);
+    }
+    if !cur.is_empty() {
+        words.push((std::mem::take(&mut sep), cur));
+    }
+    Part { words, tail: sep }
+}
+
+/// A word of the name before
+struct Old<'a> {
+    text: &'a str,
+    /// Its part of N and its place there. None: N does not have it
+    at: Option<(usize, usize)>,
+    /// What it becomes; None: it goes
+    to: Option<&'a str>,
+    /// New words before and after it
+    before: Vec<&'a str>,
+    after: Vec<&'a str>,
+}
+
+/// The parts of N that are titles: "Dott.", "Jr"
+const TITLES: [usize; 2] = [3, 4];
+
+/// The value `n` of an N with only the parts changed whose words did. None:
+/// the names share no word, or N does not say who the name before was
+fn change_n(n: &str, old: &str, new: &str) -> Option<String> {
+    let key = |s: &str| s.trim_matches(',').to_lowercase();
+    let raw = split_unescaped(n, ';');
+    let parts: Vec<Part> = raw.iter().take(5).map(|r| part(r)).collect();
+    let mut was: Vec<Old> = old.split_whitespace().map(|text| Old { text, at: None, to: None, before: vec![], after: vec![] }).collect();
+    let now: Vec<&str> = new.split_whitespace().collect();
+    // no name of a person is this long, and comparing takes its square
+    if was.len() > 100 || now.len() > 100 {
+        return None;
+    }
+
+    // which part each old word is in: whole parts first, the longest before
+    // the others ("Luca De Luca"), then what is left word by word
+    let keys: Vec<Vec<String>> = parts.iter().map(|p| p.words.iter().map(|(_, w)| key(&unescape(w))).collect()).collect();
+    let mut order: Vec<usize> = [3, 1, 2, 0, 4].into_iter().filter(|&i| i < parts.len() && !keys[i].is_empty()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(keys[i].len()));
+    let mut found = vec![vec![]; parts.len()];
+    for whole in [true, false] {
+        for &i in &order {
+            let len = if whole { keys[i].len() } else { 1 };
+            for (j, run) in keys[i].chunks(len).enumerate() {
+                if found[i].contains(&(j * len)) {
+                    continue;
+                }
+                let spot = (0..(was.len() + 1).saturating_sub(len)).find(|&s| was[s..s + len].iter().zip(run).all(|(o, k)| o.at.is_none() && key(o.text) == *k));
+                for k in 0..spot.map_or(0, |_| len) {
+                    was[spot.unwrap_or(0) + k].at = Some((i, j * len + k));
+                    found[i].push(j * len + k);
+                }
+            }
+        }
+    }
+    let known = [0, 1].iter().filter_map(|&i| keys.get(i).map(|k| (i, k.len()))).collect::<Vec<_>>();
+    // all of N is in the name: a word that is only in the name is no part of it
+    let fits = known.iter().any(|x| x.1 > 0) && known.iter().all(|&(i, len)| found[i].len() == len);
+
+    // the words both names have, in order; then those that only moved
+    let same = |i: usize, j: usize| key(was[i].text) == key(now[j]);
+    let mut common = vec![vec![0u32; now.len() + 1]; was.len() + 1];
+    for i in (0..was.len()).rev() {
+        for j in (0..now.len()).rev() {
+            common[i][j] = if same(i, j) { common[i + 1][j + 1] + 1 } else { common[i + 1][j].max(common[i][j + 1]) };
+        }
+    }
+    let mut from: Vec<Option<usize>> = vec![None; now.len()];
+    let (mut i, mut j) = (0, 0);
+    let mut gaps = Vec::new();
+    let mut gap = (0, 0);
+    while i < was.len() && j < now.len() {
+        if same(i, j) {
+            from[j] = Some(i);
+            gaps.push((gap.0..i, gap.1..j));
+            (i, j) = (i + 1, j + 1);
+            gap = (i, j);
+        } else if common[i + 1][j] >= common[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    gaps.push((gap.0..was.len(), gap.1..now.len()));
+    if from.iter().all(|f| f.is_none()) {
+        return None;
+    }
+    for j in 0..now.len() {
+        if from[j].is_none() {
+            from[j] = (0..was.len()).find(|&i| same(i, j) && !from.contains(&Some(i)));
+        }
+    }
+
+    // between two of them: the new words stand for the old ones, the first
+    // for the first and the last for the last
+    for (olds, news) in gaps {
+        let mut olds: Vec<usize> = olds.filter(|i| !from.contains(&Some(*i))).collect();
+        let news: Vec<usize> = news.filter(|&j| from[j].is_none()).collect();
+        if let (Some(&first), Some(&last)) = (news.first(), news.last()) {
+            // a title only becomes a title: "Dott." to "Ing.", not to "Anna"
+            let dot = |s: &str| s.ends_with('.');
+            olds.retain(|&i| match was[i].at {
+                Some((3, _)) => dot(was[i].text) == dot(now[first]),
+                Some((4, _)) => dot(was[i].text) == dot(now[last]),
+                _ => true,
+            });
+        }
+        while !news.is_empty() && olds.len() > news.len() {
+            // which one goes: first what is not the given or family name
+            let rank = |i: &usize| match was[*i].at {
+                None => 0,
+                Some((p, _)) if TITLES.contains(&p) => 1,
+                Some((2, _)) => 2,
+                _ => 3,
+            };
+            let low = (0..olds.len()).min_by_key(|&k| rank(&olds[k])).filter(|&k| rank(&olds[k]) < 3);
+            olds.remove(low.unwrap_or(if news.len() > 1 { olds.len() - 2 } else { 0 }));
+        }
+        for (k, &i) in olds.iter().enumerate().take(news.len()) {
+            let last = k > 0 && k == olds.len() - 1;
+            from[news[if last { news.len() - 1 } else { k }]] = Some(i);
+        }
+    }
+
+    // a changed word that N does not have: nothing to change there, if N
+    // has said all it says; else N is about another name
+    let mut lost = false;
+    for j in 0..now.len() {
+        if let Some(i) = from[j] {
+            was[i].to = Some(now[j]);
+            lost |= was[i].at.is_none() && was[i].text != now[j];
+            continue;
+        }
+        // an added word goes with the one before it or after it, rather not
+        // with a title
+        let prev = from[..j].iter().rev().find_map(|f| *f).map(|i| (i, true));
+        let next = from[j..].iter().find_map(|f| *f).map(|i| (i, false));
+        let title = |x: &(usize, bool)| was[x.0].at.is_some_and(|(p, _)| TITLES.contains(&p));
+        let (i, after) = [prev, next].into_iter().flatten().min_by_key(title)?;
+        lost |= was[i].at.is_none();
+        if after {
+            was[i].after.push(now[j]);
+        } else {
+            was[i].before.push(now[j]);
+        }
+    }
+    if lost && !fits {
+        return None;
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    for (p, part) in parts.iter().enumerate() {
+        let mut text = String::new();
+        let mut put = |sep: &str, w: &str| {
+            let first = text.is_empty();
+            text.push_str(match (first, sep) {
+                (true, _) => part.words[0].0.as_str(),
+                (false, "") => " ",
+                (false, s) => s,
+            });
+            text.push_str(w);
+        };
+        for (k, (sep, w)) in part.words.iter().enumerate() {
+            let Some(o) = was.iter().find(|o| o.at == Some((p, k))) else {
+                put(sep, w);
+                continue;
+            };
+            let clean = |s: &str| escape(s.trim_matches(','));
+            o.before.iter().for_each(|b| put("", &clean(b)));
+            match o.to {
+                Some(t) if t == o.text => put(sep, w),
+                Some(t) => put(sep, &clean(t)),
+                None => {}
+            }
+            o.after.iter().for_each(|a| put("", &clean(a)));
+        }
+        if !text.is_empty() || part.words.is_empty() {
+            text.push_str(&part.tail);
+        }
+        out.push(text);
+    }
+    out.extend(raw.into_iter().skip(5));
+    Some(out.join(";"))
 }
 
 #[cfg(test)]
@@ -343,5 +985,228 @@ mod tests {
         assert!(f.lines().all(|l| l.len() <= 76));
         assert!(f.starts_with("BEGIN:VCARD\r\nVERSION:3.0\r\n"));
         assert_eq!(parse(&f), list);
+    }
+
+    /// The wanted contact when nothing is changed yet
+    fn edit(raw: &str) -> (Shown, Edit) {
+        let s = read(raw).unwrap().1;
+        let numbers = s.numbers.iter().enumerate().map(|(i, n)| Wanted { number: n.number.clone(), label: n.label.clone(), from: Some(i) }).collect();
+        (s.clone(), Edit { name: s.name, numbers })
+    }
+
+    fn patched(raw: &str, change: impl Fn(&mut Edit)) -> String {
+        let (before, mut want) = edit(raw);
+        change(&mut want);
+        let out = patch(raw, &before, &want).unwrap();
+        assert_eq!(read(&out).unwrap().1, want.shown());
+        out
+    }
+
+    /// The lines that differ, each as (before, after); both have as many
+    fn changed<'a>(a: &'a str, b: &'a str) -> Vec<(&'a str, &'a str)> {
+        let (x, y): (Vec<_>, Vec<_>) = (a.split_inclusive('\n').collect(), b.split_inclusive('\n').collect());
+        assert_eq!(x.len(), y.len(), "{b}");
+        x.into_iter().zip(y).filter(|(x, y)| x != y).collect()
+    }
+
+    fn card(version: &str, body: &[&str]) -> String {
+        format!("BEGIN:VCARD\r\nVERSION:{version}\r\n{}\r\nEND:VCARD\r\n", body.join("\r\n"))
+    }
+
+    /// The value of the first line that starts with `name`, after a rename
+    fn renamed(body: &[&str], name: &str) -> String {
+        let out = patched(&card("3.0", body), |e| e.name = name.into());
+        assert!(out.contains(&format!("\r\nFN:{name}\r\n")), "{out}");
+        out.split("\r\n").find(|l| l.starts_with("N:")).unwrap_or("").to_string()
+    }
+
+    /// The TEL line of a card with `tel` only, its kind changed
+    fn relabelled(tel: &str, label: &str) -> String {
+        let out = patched(&card("3.0", &["FN:Ada", tel]), |e| e.numbers[0].label = label.into());
+        out.split("\r\n").nth(3).unwrap().to_string()
+    }
+
+    #[test]
+    fn patch_keeps_every_other_line() {
+        let photo = format!("PHOTO;ENCODING=b;TYPE=JPEG:{}", "\r\n QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=".repeat(41));
+        let raw = card("3.0", &["PRODID:-//Apple Inc.//iOS 18.1//EN", "N:Lovelace;Ada;;;", "FN:Ada Lovelace", "EMAIL;type=INTERNET;type=pref:ada@example.org", &photo, "item1.TEL;type=pref:+39 02 1", "item1.X-ABLabel:Boat", "NOTE:one\\, two\\n", "\tthree: four", "X-FOO", "UID:u-1"]);
+        let out = patched(&raw, |e| e.name = "Ada Byron".into());
+        assert_eq!(changed(&raw, &out), vec![("N:Lovelace;Ada;;;\r\n", "N:Byron;Ada;;;\r\n"), ("FN:Ada Lovelace\r\n", "FN:Ada Byron\r\n")]);
+
+        let raw = card("4.0", &["FN;PREF=1:Ada Lovelace", "N;SORT-AS=\"a;b\":Lovelace;Ada;;;", "TEL;VALUE=uri;TYPE=\"voice,cell\":tel:+39333", "EMAIL:ada@example.org", &photo, "X-FOO:a;b"]);
+        let out = patched(&raw, |e| e.name = "Ada Byron".into());
+        assert_eq!(changed(&raw, &out), vec![("FN;PREF=1:Ada Lovelace\r\n", "FN;PREF=1:Ada Byron\r\n"), ("N;SORT-AS=\"a;b\":Lovelace;Ada;;;\r\n", "N;SORT-AS=\"a;b\":Byron;Ada;;;\r\n")]);
+
+        // nothing changed: the same bytes, whatever the line ends
+        let odd = "\u{feff}BEGIN:VCARD\nVERSION:3.0\r\nFN:Ada\n\nTEL;FAX:02 1\nTEL:\nEND:VCARD";
+        assert_eq!(patched(odd, |_| ()), odd);
+        assert_eq!(changed(odd, &patched(odd, |e| e.name = "Bea".into())), vec![("FN:Ada\n", "FN:Bea\n")]);
+    }
+
+    #[test]
+    fn patch_changes_one_number() {
+        let raw = card("3.0", &["FN:Ada", "TEL;TYPE=HOME:02 1", "item2.TEL;TYPE=CELL,VOICE;TYPE=PREF:+39 333 1", "item2.X-ABLabel:Boat", "TEL;TYPE=WORK,FAX:02 3"]);
+        let old = "item2.TEL;TYPE=CELL,VOICE;TYPE=PREF:+39 333 1\r\n";
+        let out = patched(&raw, |e| e.numbers[1].number = "+39 333 2".into());
+        assert_eq!(changed(&raw, &out), vec![(old, "item2.TEL;TYPE=CELL,VOICE;TYPE=PREF:+39 333 2\r\n")]);
+        let out = patched(&raw, |e| e.numbers[1].label = "work".into());
+        assert_eq!(changed(&raw, &out), vec![(old, "item2.TEL;TYPE=WORK,VOICE;TYPE=PREF:+39 333 1\r\n")]);
+        // a fax shows as "other" and stays a fax
+        let out = patched(&raw, |e| e.numbers[2].number = "02 4".into());
+        assert_eq!(changed(&raw, &out), vec![("TEL;TYPE=WORK,FAX:02 3\r\n", "TEL;TYPE=WORK,FAX:02 4\r\n")]);
+
+        // 4.0: still a link; one that cannot be a link is written as text
+        let raw = card("4.0", &["FN:Ada", "TEL;VALUE=uri;PREF=1;TYPE=\"voice,cell\":tel:+39333"]);
+        let old = "TEL;VALUE=uri;PREF=1;TYPE=\"voice,cell\":tel:+39333\r\n";
+        assert_eq!(changed(&raw, &patched(&raw, |e| e.numbers[0].number = "+39334".into())), vec![(old, "TEL;VALUE=uri;PREF=1;TYPE=\"voice,cell\":tel:+39334\r\n")]);
+        assert_eq!(changed(&raw, &patched(&raw, |e| e.numbers[0].number = "+39 334".into())), vec![(old, "TEL;PREF=1;TYPE=\"voice,cell\":+39 334\r\n")]);
+        assert_eq!(changed(&raw, &patched(&raw, |e| e.numbers[0].label = "home".into())), vec![(old, "TEL;VALUE=uri;PREF=1;TYPE=\"voice,home\":tel:+39333\r\n")]);
+    }
+
+    #[test]
+    fn a_kind_changes_only_the_words_that_decide_it() {
+        for (tel, label, want) in [
+            ("TEL;type=IPHONE;type=CELL;type=VOICE;type=pref:1", "work", "TEL;type=WORK;type=VOICE;type=pref:1"),
+            ("TEL;type=pref:1", "work", "TEL;type=pref;TYPE=WORK:1"),
+            ("TEL:1", "home", "TEL;TYPE=HOME:1"),
+            ("TEL;CELL;VOICE:1", "home", "TEL;HOME;VOICE:1"),
+            ("TEL;TYPE=WORK,FAX:1", "work", "TEL;TYPE=WORK:1"),
+            ("TEL;TYPE=HOME,CELL:1", "home", "TEL;TYPE=HOME:1"),
+            ("TEL;TYPE=HOME,CELL:1", "work", "TEL;TYPE=WORK:1"),
+            ("TEL;TYPE=WORK,PREF:1", "mobile", "TEL;TYPE=CELL,PREF:1"),
+            ("TEL;TYPE=WORK,VOICE:1", "other", "TEL;TYPE=VOICE:1"),
+            ("TEL;TYPE=CELL:1", "other", "TEL;TYPE=VOICE:1"),
+            ("TEL;TYPE=VOICE:1", "work", "TEL;TYPE=WORK:1"),
+            ("TEL;TYPE=x-boat:1", "work", "TEL;TYPE=x-boat;TYPE=WORK:1"),
+            ("TEL;TYPE=\"voice\",\"cell\":1", "work", "TEL;TYPE=\"voice\",\"work\":1"),
+        ] {
+            assert_eq!(relabelled(tel, label), want, "{tel} to {label}");
+        }
+    }
+
+    #[test]
+    fn patch_removes_a_number_and_its_label() {
+        let raw = card("3.0", &["FN:Ada", "item1.TEL:02 1", "item1.X-ABLabel:Boat", "item2.TEL:02 2", "item2.X-ABLabel:Car", "TEL;TYPE=HOME:021"]);
+        let out = patched(&raw, |e| drop(e.numbers.remove(0)));
+        assert_eq!(out, card("3.0", &["FN:Ada", "item2.TEL:02 2", "item2.X-ABLabel:Car"]));
+        // no number left is fine
+        assert_eq!(patched(&raw, |e| e.numbers.clear()), card("3.0", &["FN:Ada"]));
+        // another line of the group still needs the label
+        let raw = card("3.0", &["FN:Ada", "item1.TEL:02 1", "item1.EMAIL:a@b.c", "ITEM1.X-ABLabel:Boat"]);
+        assert_eq!(patched(&raw, |e| e.numbers.clear()), card("3.0", &["FN:Ada", "item1.EMAIL:a@b.c", "ITEM1.X-ABLabel:Boat"]));
+    }
+
+    #[test]
+    fn a_number_that_is_there_twice() {
+        let raw = card("3.0", &["FN:Ada", "TEL;TYPE=CELL:02 1", "NOTE:x", "TEL;TYPE=FAX:021"]);
+        assert_eq!(read(&raw).unwrap().1.numbers.len(), 1);
+        assert_eq!(patched(&raw, |e| e.numbers[0].number = "02 5".into()), card("3.0", &["FN:Ada", "TEL;TYPE=CELL:02 5", "NOTE:x", "TEL;TYPE=FAX:02 5"]));
+        // the kind shown is that of the first line: the fax was never shown
+        assert_eq!(patched(&raw, |e| e.numbers[0].label = "home".into()), card("3.0", &["FN:Ada", "TEL;TYPE=HOME:02 1", "NOTE:x", "TEL;TYPE=FAX:021"]));
+    }
+
+    #[test]
+    fn patch_adds_a_number() {
+        for v in ["3.0", "4.0"] {
+            let raw = card(v, &["FN:Ada", "TEL;TYPE=CELL:1", "NOTE:x"]);
+            let out = patched(&raw, |e| {
+                for (n, l) in [("2", "mobile"), ("3", "home"), ("4", "work"), ("5", "other")] {
+                    e.numbers.push(Wanted { number: n.into(), label: l.into(), from: None });
+                }
+            });
+            assert_eq!(out, card(v, &["FN:Ada", "TEL;TYPE=CELL:1", "NOTE:x", "TEL;TYPE=CELL:2", "TEL;TYPE=HOME:3", "TEL;TYPE=WORK:4", "TEL;TYPE=VOICE:5"]));
+        }
+    }
+
+    #[test]
+    fn names_change_part_by_part() {
+        let n = "N:De Luca;Maria;;Dott.;";
+        let full = ["FN:Dott. Maria De Luca", n];
+        let short = ["FN:Maria De Luca", n];
+        assert_eq!(renamed(&full, "Dott. Mara De Luca"), "N:De Luca;Mara;;Dott.;");
+        assert_eq!(renamed(&short, "Mara De Luca"), "N:De Luca;Mara;;Dott.;");
+        assert_eq!(renamed(&short, "Maria Pia De Luca"), "N:De Luca;Maria Pia;;Dott.;");
+        assert_eq!(renamed(&full, "Ada Lovelace"), "N:Lovelace;Ada;;;");
+        assert_eq!(renamed(&full, "Ada"), "N:;Ada;;;");
+        // the title is all that is left of the old name
+        assert_eq!(renamed(&full, "Dott. Ada Lovelace"), "N:Lovelace;Ada;;Dott.;");
+        assert_eq!(renamed(&full, "Anna De Luca"), "N:De Luca;Anna;;;");
+        assert_eq!(renamed(&full, "Maria De Luca"), "N:De Luca;Maria;;;");
+        assert_eq!(renamed(&full, "Dott. Anna Maria De Luca"), "N:De Luca;Anna Maria;;Dott.;");
+        assert_eq!(renamed(&full, "Ing. Anna De Luca"), "N:De Luca;Anna;;Ing.;");
+        assert_eq!(renamed(&full, "Anna Maria De Luca"), "N:De Luca;Anna Maria;;;");
+        assert_eq!(renamed(&short, "Maria Rossi"), "N:Rossi;Maria;;Dott.;");
+        assert_eq!(renamed(&["FN:Maria Rossi", "N:Rossi;Maria;;Dott.,Ing.;"], "Maria De Luca"), "N:De Luca;Maria;;Dott.,Ing.;");
+        // the same word twice, another order, another case
+        assert_eq!(renamed(&["FN:Luca De Luca", "N:De Luca;Luca;;;"], "Marco De Luca"), "N:De Luca;Marco;;;");
+        assert_eq!(renamed(&["FN:Rossi Maria", "N:Rossi;Maria;;;"], "Maria Rossi"), "N:Rossi;Maria;;;");
+        assert_eq!(renamed(&["FN:maria de luca", "N:de luca;maria;;Dott.;"], "Maria De Luca"), n);
+        // what N does not say
+        assert_eq!(renamed(&["FN:Maria De Luca (work)", n], "Maria De Luca (gym)"), n);
+        assert_eq!(renamed(&["FN:Bob Smith", "N:Smith;Robert;;;"], "Rob Smith"), "N:Smith;Rob;;;");
+        assert_eq!(renamed(&["FN:Acme", "N:;;;;"], "Acme Ltd"), "N:Ltd;Acme;;;");
+        assert_eq!(renamed(&["FN:Ada"], "Bea"), "");
+        // escapes
+        assert_eq!(patched(&card("3.0", &["FN:Ada Rossi\\, Jr", "N:Rossi\\,;Ada;;;Jr"]), |e| e.name = "Ada; Rossi, Jr".into()), card("3.0", &["FN:Ada\\; Rossi\\, Jr", "N:Rossi\\,;Ada\\;;;;Jr"]));
+    }
+
+    #[test]
+    fn a_name_the_card_does_not_have() {
+        // FN is missing: the name came from N, from ORG, from the number
+        let raw = card("3.0", &["N:Rossi;Mario;;;", "TEL:1"]);
+        assert_eq!(patched(&raw, |e| e.name = "Mario Bianchi".into()), card("3.0", &["N:Bianchi;Mario;;;", "TEL:1", "FN:Mario Bianchi"]));
+        // named by its number: the name shown stays when the number changes
+        let raw = card("3.0", &["FN:", "TEL:1"]);
+        assert_eq!(patched(&raw, |e| e.numbers[0].number = "2".into()), card("3.0", &["FN:1", "TEL:2"]));
+        // two names: only the one shown, and its copies
+        let raw = card("4.0", &["FN;LANGUAGE=ja:李", "FN:Ada", "FN;PREF=1:Ada", "TEL:1"]);
+        assert_eq!(patched(&raw, |e| e.name = "Bea".into()), card("4.0", &["FN;LANGUAGE=ja:李", "FN:Bea", "FN;PREF=1:Bea", "TEL:1"]));
+        // quoted-printable has no place in 3.0, but is met: the new text is plain
+        let raw = card("3.0", &["FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE;X-A=1:Jos=C3=\r\n=A9", "TEL:1"]);
+        assert_eq!(patched(&raw, |e| e.name = "Zoë".into()), card("3.0", &["FN;X-A=1:Zoë", "TEL:1"]));
+    }
+
+    #[test]
+    fn a_company_keeps_its_departments() {
+        let raw = card("3.0", &["N:;;;;", "FN:Acme", "ORG:Acme;Sales\\; EU", "X-ABShowAs:COMPANY", "TEL:1"]);
+        let out = patched(&raw, |e| e.name = "Acme Ltd".into());
+        assert_eq!(changed(&raw, &out), vec![("FN:Acme\r\n", "FN:Acme Ltd\r\n"), ("ORG:Acme;Sales\\; EU\r\n", "ORG:Acme Ltd;Sales\\; EU\r\n")]);
+    }
+
+    #[test]
+    fn write_then_read() {
+        let kinds = [("+39 333 1", "mobile"), ("02 1", "home"), ("02 2", "work"), ("02 3", "other")];
+        for name in ["Ada Lovelace", "Rossi, Mario; \\ \"Jr\"", "Zoë 李", "Ada", &"Ñandú ".repeat(30).trim().to_string()] {
+            let want = Shown { name: name.into(), numbers: kinds.iter().map(|(n, l)| PhoneNumber::new(n, l)).collect() };
+            let out = write_card("u-1", &want);
+            assert_eq!(read(&out), Some(("u-1".into(), want)));
+            assert!(out.split("\r\n").all(|l| l.len() <= 75 && !l.contains('\n')));
+        }
+        let want = Shown { name: "Maria Pia Rossi".into(), numbers: vec![PhoneNumber::new("1", "work")] };
+        assert_eq!(write_card("u", &want), "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Maria Pia Rossi\r\nN:Rossi;Maria Pia;;;\r\nUID:u\r\nTEL;TYPE=WORK:1\r\nEND:VCARD\r\n");
+        // no number, no name
+        assert_eq!(read(&card("3.0", &["UID:u", "EMAIL:a@b.c"])), Some(("u".into(), Shown::default())));
+    }
+
+    #[test]
+    fn patch_says_no() {
+        let (before, want) = (Shown { name: "Ada".into(), numbers: vec![] }, Edit { name: "Bea".into(), numbers: vec![] });
+        let one = card("3.0", &["FN:Ada"]);
+        assert!(patch(&one, &before, &want).is_some());
+        assert_eq!(patch(&card("2.1", &["FN:Ada"]), &before, &want), None);
+        assert_eq!(patch(&format!("{one}{one}"), &before, &want), None);
+        for raw in ["", "<html>Sign in</html>", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada\r\n"] {
+            assert_eq!(patch(raw, &before, &want), None);
+            assert_eq!(read(raw), None);
+        }
+        // `before` is not this card: the places of the numbers mean nothing
+        assert_eq!(patch(&card("3.0", &["FN:Ada", "TEL:1"]), &before, &want), None);
+        // a number that would be a line of its own, one place used twice, one that is not there
+        let new = |number: &str, from| Wanted { number: number.into(), label: "work".into(), from };
+        for numbers in [vec![new("1\r\nNOTE:x", None)], vec![new("1", Some(0))]] {
+            assert_eq!(patch(&one, &before, &Edit { name: "Ada".into(), numbers }), None);
+        }
+        let raw = card("3.0", &["FN:Ada", "TEL:1"]);
+        assert_eq!(patch(&raw, &read(&raw).unwrap().1, &Edit { name: "Ada".into(), numbers: vec![new("1", Some(0)), new("2", Some(0))] }), None);
     }
 }
