@@ -66,7 +66,7 @@ fn read_body(r: impl std::io::Read, max: u64) -> std::io::Result<Option<Vec<u8>>
 impl Http for Basic {
     fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Resp, String> {
         // the same timeout as the calendar links (ctl_cal::fetch)
-        let agent = ureq::AgentBuilder::new().redirects(0).timeout(std::time::Duration::from_secs(30)).user_agent("CheipOS (calendar)").build();
+        let agent = ureq::AgentBuilder::new().redirects(0).timeout(std::time::Duration::from_secs(30)).user_agent("CheipOS").build();
         let mut req = agent.request(method, url);
         for (k, v) in headers {
             req = req.set(k, v);

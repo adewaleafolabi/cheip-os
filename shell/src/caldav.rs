@@ -236,6 +236,17 @@ fn path(url: &str) -> String {
 /// Resources by `Sync::key`: the href for the caller, and the etag
 type Wanted = BTreeMap<String, (String, String)>;
 
+/// How the server answered for the resources it was asked for
+#[derive(Default)]
+struct Answered {
+    /// each has its text or a clear "not there"
+    all: bool,
+    /// The hrefs with any other answer (503, 403, no text): those are
+    /// there as far as anyone knows, and never removed. One it said
+    /// nothing of is not in here
+    trouble: HashSet<String>,
+}
+
 /// Takes each group of cards as soon as it is read; false stops
 type Group<'a> = &'a mut dyn FnMut(&SyncOut) -> bool;
 
@@ -295,13 +306,21 @@ impl<'a> Sync<'a> {
         Ok(m.entries.into_iter().next().unwrap_or_default())
     }
 
+    /// Gives `got` to `group`, and asks it if there is time for more
+    fn go_on(&self, got: &SyncOut) -> bool {
+        if let Some(group) = &self.group {
+            self.stopped.set(!(group.borrow_mut())(got));
+        }
+        !self.stopped.get()
+    }
+
     /// Adds what one group brought to `out`. The cards of an address book
     /// go to `group` first and leave only their names in `out`: all of
     /// them with their photos are too much to hold. False: stop
     fn hand(&self, mut got: SyncOut, out: &mut SyncOut) -> bool {
-        if let Some(group) = &self.group {
+        if self.group.is_some() {
             if !(got.fetched.is_empty() && got.index.is_empty() && got.removed.is_empty()) {
-                self.stopped.set(!(group.borrow_mut())(&got));
+                self.go_on(&got);
             }
             got.fetched.iter_mut().for_each(|c| c.2 = String::new());
             self.told.borrow_mut().extend(got.removed.iter().cloned());
@@ -312,12 +331,13 @@ impl<'a> Sync<'a> {
         !self.stopped.get()
     }
 
-    /// Reads the wanted resources into `out`. False when the server left
-    /// some without an answer: those are in no list. A group too big for
-    /// one answer is asked for in halves; a resource too big by itself
-    /// goes to `index`, so that it does not hold up the rest for good
-    fn fetch(&self, want: &Wanted, out: &mut SyncOut) -> Result<bool, DavError> {
-        let mut all = true;
+    /// Reads the wanted resources into `out`. Those the server left
+    /// without an answer, or is in trouble with, are in no list there. A
+    /// group too big for one answer is asked for in halves; a resource too
+    /// big by itself goes to `index`, so that it does not hold up the rest
+    /// for good
+    fn fetch(&self, want: &Wanted, out: &mut SyncOut) -> Result<Answered, DavError> {
+        let mut ans = Answered { all: true, ..Default::default() };
         // the depth that each RFC wants
         let (get, depth) = if self.kind == Kind::Book { (BOOK_MULTIGET, "0") } else { (MULTIGET, "1") };
         let want: Vec<_> = want.iter().collect();
@@ -331,7 +351,7 @@ impl<'a> Sync<'a> {
                     if let [(_, one)] = group {
                         got.index.push((*one).clone());
                         if !self.hand(got, out) {
-                            return Ok(false);
+                            return Ok(Answered { all: false, ..ans });
                         }
                     } else {
                         let (a, b) = group.split_at(group.len() / 2);
@@ -341,10 +361,19 @@ impl<'a> Sync<'a> {
                 }
                 r => r?,
             };
+            // the server failed in the middle of its answer
+            let mut cut = false;
             for e in m.entries {
                 let key = self.key(&e.href);
                 let read = e.status == 200 && !e.data.trim().is_empty();
                 if !read && !matches!(e.own_status, 404 | 410) {
+                    match left.get(key.as_str()) {
+                        Some((href, _)) if e.failed || !matches!(e.status, 404 | 410) => {
+                            ans.trouble.insert(href.clone());
+                        }
+                        Some(_) => {}
+                        None => cut |= e.failed,
+                    }
                     continue;
                 }
                 let Some((href, listed)) = left.remove(key.as_str()) else { continue };
@@ -357,12 +386,15 @@ impl<'a> Sync<'a> {
                     got.index.push((href.clone(), etag));
                 }
             }
-            all &= left.is_empty();
+            if cut {
+                ans.trouble.extend(left.values().map(|x| x.0.clone()));
+            }
+            ans.all &= left.is_empty();
             if !self.hand(got, out) {
-                return Ok(false);
+                return Ok(Answered { all: false, ..ans });
             }
         }
-        Ok(all)
+        Ok(ans)
     }
 
     /// The changes since the stored token (RFC 6578). None: the token is
@@ -411,26 +443,27 @@ impl<'a> Sync<'a> {
                 Some(_) => {}
             }
         }
-        out.complete = self.fetch(&want, &mut out)?;
+        out.complete = self.fetch(&want, &mut out)?.all;
         if self.stopped.get() {
             return Ok(Some(SyncOut { sync_token: self.s.sync_token.to_string(), ..out }));
         }
         // Nextcloud also says "deleted" of one that was put back under the
         // same address since: asked for once more by name. When it says
         // nothing of one, or does not take the question, what the report
-        // said is true
-        match self.fetch(&gone, &mut out) {
+        // said is true. One it is in trouble with may be there
+        let trouble = match self.fetch(&gone, &mut out) {
             // not now
             Err(e @ DavError::Status(408 | 423 | 425 | 429)) => return Err(e),
-            Ok(_) | Err(DavError::NotFound | DavError::Status(400..=499)) => {}
-            Err(e) => return Err(e),
-        }
+            Err(DavError::NotFound | DavError::Status(400..=499)) => HashSet::new(),
+            r => r?.trouble,
+        };
+        out.complete &= trouble.is_empty();
         if self.stopped.get() {
             // the rest was not looked at again: not said yet
             return Ok(Some(SyncOut { complete: false, sync_token: self.s.sync_token.to_string(), ..out }));
         }
         let there: HashSet<&String> = out.fetched.iter().map(|x| &x.0).chain(out.index.iter().map(|x| &x.0)).collect();
-        out.removed = gone.into_values().map(|x| x.0).filter(|h| !there.contains(h)).chain(std::mem::take(&mut out.removed)).collect();
+        out.removed = gone.into_values().map(|x| x.0).filter(|h| !there.contains(h) && !trouble.contains(h)).chain(std::mem::take(&mut out.removed)).collect();
         out.removed.sort();
         out.removed.dedup();
         out.sync_token = if out.complete { token } else { self.s.sync_token.to_string() };
@@ -476,17 +509,20 @@ impl<'a> Sync<'a> {
         } else if whole {
             out.removed.extend(gone.iter().map(|(_, k)| k.href.clone()));
         }
-        let mut all = self.fetch(&want, &mut out)?;
-        if doubt && !out.fetched.is_empty() {
+        let Answered { mut all, trouble } = self.fetch(&want, &mut out)?;
+        let book = self.kind == Kind::Book;
+        if doubt && !(out.fetched.is_empty() && (out.index.is_empty() || !book)) {
             whole = false;
-        } else if doubt && !all && !self.stopped.get() {
+        } else if doubt && !all && trouble.is_empty() && !self.stopped.get() {
             // Nextcloud leaves the missing ones out of its answer: one of
-            // each group is asked for by its own address
+            // each group is asked for by its own address. Of an address
+            // book every one, up to the first that is there: contacts do
+            // not come back by themselves
             let told: HashSet<&String> = out.removed.iter().chain(out.index.iter().map(|x| &x.0)).collect();
             let left: Vec<String> = gone.iter().map(|(_, k)| &k.href).filter(|h| !told.contains(h)).cloned().collect();
             all = true;
-            for href in left.iter().step_by(GROUP) {
-                all = all && missing(self.http, href)?;
+            for href in left.iter().step_by(if book { 1 } else { GROUP }) {
+                all = all && self.go_on(&SyncOut::default()) && missing(self.http, href)?;
             }
             if all {
                 out.removed.extend(left);
@@ -559,8 +595,14 @@ pub fn sync(http: &dyn Http, s: &SyncIn) -> Result<SyncOut, DavError> {
 /// What changed in an address book. `group` gets each group of cards as
 /// soon as it is read (`fetched`, `index` and `removed`; no tokens): what
 /// was read stays read when the rest fails. False stops: then the result
-/// is not `complete`. The result has the tokens, and of the three lists
-/// only what no group got
+/// is not `complete`. An empty group only asks if there is time to go on.
+/// The result has the tokens, and of the three lists only what no group
+/// got.
+///
+/// The caller stores the cards in `index` (too big to read) as known too,
+/// with `has_raw` true, or a full list asks for them each time; and `ctag`
+/// and `sync_token` from every Ok, also one that is not `complete`: they
+/// are then the ones to go on from
 pub fn sync_book(http: &dyn Http, s: &SyncIn, group: &mut dyn FnMut(&SyncOut) -> bool) -> Result<SyncOut, DavError> {
     let c = Sync { kind: Kind::Book, group: Some(RefCell::new(group)), ..Sync::new(http, s) };
     let mut out = c.run()?;
@@ -617,9 +659,11 @@ fn stored(http: &dyn Http, url: &str) -> Result<Option<(String, String)>, DavErr
     // The length says which form is stored, but the 3.0 that Nextcloud
     // makes can be as long as the 4.0 it has. Its etag is the MD5 of the
     // stored text (as on all servers with SabreDAV): where the etag can be
-    // an MD5, that is asked first
+    // an MD5, that is asked first. When nothing fits, or there is no
+    // length to compare, the answer without a version is taken for the
+    // card: as stored, or the server's own 3.0, which other phones work with
     let sum = |c: &(String, String)| md5_hex(&c.1).eq_ignore_ascii_case(bare_etag(&c.0));
-    let fits = |c: &(String, String)| e.length.is_none_or(|l| l == c.1.len() as u64);
+    let fits = |c: &(String, String)| e.length == Some(c.1.len() as u64);
     let Some(first) = get(&[])? else { return Ok(None) };
     let tag = bare_etag(&first.0);
     let can_be_sum = tag.len() == 32 && tag.bytes().all(|b| b.is_ascii_hexdigit());
@@ -628,12 +672,20 @@ fn stored(http: &dyn Http, url: &str) -> Result<Option<(String, String)>, DavErr
     }
     let four = match get(&[("Accept", "text/vcard; version=4.0")]) {
         // it has no such version to give
-        Err(DavError::Status(400 | 406 | 415)) => return Ok(Some(first)),
-        r => r?,
+        Err(DavError::Status(400 | 406 | 415)) => first.clone(),
+        r => match r? {
+            // without an etag in the props, only the two answers can tell
+            Some(four) if bare_etag(&four.0) == tag => four,
+            _ => return Ok(None),
+        },
     };
-    let Some(four) = four else { return Ok(None) };
-    // neither: the server's own 3.0, which other phones work with
-    Ok(Some(if sum(&four) || (!fits(&first) && fits(&four)) { four } else { first }))
+    let card = if sum(&four) || (!fits(&first) && fits(&four)) { four } else { first };
+    // letters that were not UTF-8 are lost by now: written back, they
+    // would be lost on the server too
+    if card.1.contains('\u{fffd}') && !sum(&card) && !fits(&card) {
+        return Err(DavError::Net("the card is not UTF-8".into()));
+    }
+    Ok(Some(card))
 }
 
 /// The etag without what a web server in front adds when it packs the
@@ -1398,12 +1450,17 @@ mod tests {
     fn book<'a>(ctag: &'a str, sync_token: &'a str, known: &'a [Known]) -> SyncIn<'a> {
         SyncIn { cal: BOOK, ..input(ctag, sync_token, known) }
     }
-    /// The groups that came, and the end. `stop`: after so many groups
+    /// The groups that came, and the end. `stop`: after so many calls, the
+    /// empty ones between two questions included
     fn sync_groups(f: &Fake, s: &SyncIn, stop: usize) -> (Vec<SyncOut>, Result<SyncOut, DavError>) {
         let mut got: Vec<SyncOut> = Vec::new();
+        let mut calls = 0;
         let end = sync_book(f, s, &mut |g| {
-            got.push(g.clone());
-            got.len() < stop
+            if !nothing(g) {
+                got.push(g.clone());
+            }
+            calls += 1;
+            calls < stop
         });
         (got, end)
     }
@@ -1633,13 +1690,19 @@ mod tests {
         let (_, g, end) = run(&gone, 200, 9);
         assert_eq!(g.iter().map(|g| g.removed.len()).collect::<Vec<_>>(), [50, 10]);
         assert!(nothing(&end) && end.complete);
-        // left out of the answer (Nextcloud): one of each group by its address
+        // left out of the answer (Nextcloud): each by its own address
         let silent = |_: &Call| multi("");
-        let (kinds, g, end) = run(&silent, 404, 9);
-        assert_eq!(kinds, ["props", "etags", "cards", "cards", "file", "file"]);
+        let (kinds, g, end) = run(&silent, 404, 999);
+        assert_eq!((&kinds[..4], &kinds[4..]), (&["props", "etags", "cards", "cards"][..], &["file"; 60][..]));
         assert_eq!((g.len(), end.removed.len(), end.complete, end.sync_token.as_str()), (0, 60, true, "t2"));
-        let (_, _, end) = run(&silent, 200, 9);
+        let (kinds, _, end) = run(&silent, 200, 999);
+        assert_eq!(kinds.len(), 5, "the first one there is enough");
         assert!(nothing(&end) && !end.complete);
+        // the stop rule is asked before each
+        let (kinds, _, end) = run(&silent, 404, 4);
+        assert_eq!(kinds[4..], ["file"; 3]);
+        assert!(nothing(&end) && !end.complete);
+        assert_eq!((end.sync_token.as_str(), end.ctag.as_str()), ("", ""));
         // stopped: no question more
         let (kinds, _, end) = run(&gone, 404, 1);
         assert_eq!(kinds, ["props", "etags", "cards"]);
@@ -1648,6 +1711,79 @@ mod tests {
         for body in ["<html>sign in</html>", ""] {
             let f = Fake::new(|c| if kind(c) == "props" { props("t2", "c2") } else { Ok((200, body.into())) });
             assert!(matches!(sync_groups(&f, &book("c1", "", &k), 9).1, Err(DavError::Net(_))));
+        }
+    }
+
+    #[test]
+    fn one_missing_card_does_not_take_the_others_along() {
+        // the list is empty and the answer says nothing: one is gone, but
+        // another of the same group is there
+        let k: Vec<Known> = (0..60).map(|i| have(&format!("{i:02}"), "1")).collect();
+        let f = Fake::new(|c| match kind(c) {
+            "props" => props("t2", "c2"),
+            "file" => Ok((if c.url == vcf("03") { 200 } else { 404 }, String::new())),
+            _ => multi(""),
+        });
+        let (_, end) = sync_groups(&f, &book("c1", "", &k), 999);
+        let end = end.unwrap();
+        assert_eq!(f.kinds()[4..], ["file"; 4]);
+        assert!(nothing(&end) && !end.complete);
+        assert_eq!((end.sync_token.as_str(), end.ctag.as_str()), ("", ""));
+        // one that is only too big to read is there as well
+        let k = [have("a", "1"), have("b", "1")];
+        let f = Fake::new(|c| match kind(c) {
+            "props" => props("t2", "c2"),
+            "cards" if asked(c).iter().any(|h| h.ends_with("/a.vcf")) => Ok((207, TOO_BIG.into())),
+            "file" => Ok((404, String::new())),
+            _ => multi(""),
+        });
+        let (g, end) = sync_groups(&f, &book("c1", "", &k), 999);
+        let end = end.unwrap();
+        assert_eq!((g.len(), g[0].index.len()), (1, 1));
+        assert!(nothing(&end) && !end.complete && !f.kinds().contains(&"file"));
+    }
+
+    #[test]
+    fn one_in_trouble_is_not_gone() {
+        // the same for both kinds
+        let both = |answer: &dyn Fn(&Call, &str) -> Answer, tok: &str| {
+            let (kc, kb) = (["a", "b"].map(|n| known(&format!("{n}.ics"), "1", true)), ["a", "b"].map(|n| have(n, "1")));
+            let fc = Fake::new(|c| answer(c, DIR));
+            let fb = Fake::new(|c| answer(c, BDIR));
+            [sync(&fc, &input("c1", tok, &kc)).unwrap(), sync_groups(&fb, &book("c1", tok, &kb), 999).1.unwrap()]
+        };
+        let half = |h: &str| format!("<d:response><d:href>{h}</d:href><d:propstat><d:prop><d:getetag>1</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat><d:propstat><d:prop><c:calendar-data/><b:address-data/></d:prop><d:status>HTTP/1.1 500 X</d:status></d:propstat></d:response>");
+        // what the answer says of b; the last: the whole answer was cut short
+        let troubles: [&dyn Fn(&str, &str) -> String; 5] = [&|h, _| bare(h, 503), &|h, _| bare(h, 403), &|h, _| half(h), &|h, _| tag(h, "1"), &|_, dir| bare(dir, 507)];
+        for (i, trouble) in troubles.iter().enumerate() {
+            let of_b = |c: &Call, dir: &str| multi(&asked(c).iter().filter(|h| h.contains("/b.")).map(|h| trouble(h, dir)).collect::<String>());
+            // an empty list, and nothing of a, which is gone
+            for o in both(
+                &|c, dir| match kind(c) {
+                    "props" => props("t2", "c2"),
+                    "query" | "etags" => multi(""),
+                    "file" => Ok((404, String::new())),
+                    _ => of_b(c, dir),
+                },
+                "",
+            ) {
+                assert!(!o.removed.iter().any(|h| h.contains("/b.")) && !o.complete, "{i} {o:?}");
+                assert_eq!((o.sync_token.as_str(), o.ctag.as_str()), ("", ""));
+            }
+            // "deleted" in the changes, looked at once more
+            for o in both(
+                &|c, dir| match kind(c) {
+                    "delta" => {
+                        let ext = if dir == DIR { "ics" } else { "vcf" };
+                        multi(&(bare(&format!("{dir}b.{ext}"), 404) + &token("t2")))
+                    }
+                    _ => of_b(c, dir),
+                },
+                "t1",
+            ) {
+                assert!(o.removed.is_empty() && !o.complete, "{i} {o:?}");
+                assert_eq!(o.sync_token, "t1");
+            }
         }
     }
 
@@ -1717,7 +1853,7 @@ mod tests {
         ok(&c, &v3);
         let c = OneCard { length: String::new(), ..OneCard::new(&v3, &v3, &as4, "\"e1\"") };
         ok(&c, &v3);
-        assert_eq!(*c.calls.borrow(), ONE);
+        assert_eq!(*c.calls.borrow(), BOTH);
         // bytes, not letters
         let long = v4.replace("Ada", "Zoë");
         let c = OneCard::new(&long, &long, "", "\"e1\"");
@@ -1758,6 +1894,31 @@ mod tests {
             assert_eq!(c.read(), good, "{e}");
             assert_eq!(*c.calls.borrow(), ONE);
         }
+    }
+
+    #[test]
+    fn no_etag_in_the_props() {
+        let (v3, v4) = (vcard("3.0", "x"), vcard("4.0", "x"));
+        let new = |got: [&str; 2]| OneCard { got: RefCell::new(got.map(String::from).to_vec()), length: (v4.len() + 9).to_string(), ..OneCard::new(&v4, &v3, &v4, "") };
+        // changed between the two forms: they are not of the same card
+        let c = new(["\"e1\"", "\"e2\""]);
+        assert!(!matches!(c.read(), Ok(Some((e, _))) if e == "\"e1\""));
+        assert_eq!(c.calls.borrow()[..4], [&BOTH[..], &ONE[..1]].concat());
+        assert_eq!(new(["\"e1\"", "\"e1\""]).read(), Ok(Some(("\"e1\"".into(), v3.clone()))));
+    }
+
+    #[test]
+    fn letters_that_were_lost() {
+        // the text was not UTF-8: written back, the lost letters would stay lost
+        let lost = vcard("3.0", "x").replace("Ada", "Zo\u{fffd}");
+        for length in ["7", ""] {
+            let c = OneCard { length: length.into(), ..OneCard::new(&lost, &lost, &lost, "\"e\"") };
+            assert!(matches!(c.read(), Err(DavError::Net(_))), "{length}");
+            let c = OneCard { four: (406, String::new()), ..c };
+            assert!(matches!(c.read(), Err(DavError::Net(_))), "{length}");
+        }
+        // stored just so by someone else: that is the card
+        assert_eq!(OneCard::new(&lost, &lost, "", "\"e\"").read(), Ok(Some(("\"e\"".into(), lost.clone()))));
     }
 
     #[test]
