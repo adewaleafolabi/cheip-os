@@ -236,17 +236,6 @@ fn path(url: &str) -> String {
 /// Resources by `Sync::key`: the href for the caller, and the etag
 type Wanted = BTreeMap<String, (String, String)>;
 
-/// How the server answered for the resources it was asked for
-#[derive(Default)]
-struct Answered {
-    /// each has its text or a clear "not there"
-    all: bool,
-    /// The hrefs with any other answer (503, 403, no text): those are
-    /// there as far as anyone knows, and never removed. One it said
-    /// nothing of is not in here
-    trouble: HashSet<String>,
-}
-
 /// Takes each group of cards as soon as it is read; false stops
 type Group<'a> = &'a mut dyn FnMut(&SyncOut) -> bool;
 
@@ -335,9 +324,14 @@ impl<'a> Sync<'a> {
     /// without an answer, or is in trouble with, are in no list there. A
     /// group too big for one answer is asked for in halves; a resource too
     /// big by itself goes to `index`, so that it does not hold up the rest
-    /// for good
-    fn fetch(&self, want: &Wanted, out: &mut SyncOut) -> Result<Answered, DavError> {
-        let mut ans = Answered { all: true, ..Default::default() };
+    /// for good. True: each has its text or a clear "not there".
+    ///
+    /// `trouble` gets the hrefs with any other answer (503, 403, no text),
+    /// also when a later group is an error: those are there as far as
+    /// anyone knows, and never removed. One the server said nothing of is
+    /// not in it
+    fn fetch(&self, want: &Wanted, out: &mut SyncOut, trouble: &mut HashSet<String>) -> Result<bool, DavError> {
+        let mut all = true;
         // the depth that each RFC wants
         let (get, depth) = if self.kind == Kind::Book { (BOOK_MULTIGET, "0") } else { (MULTIGET, "1") };
         let want: Vec<_> = want.iter().collect();
@@ -351,7 +345,7 @@ impl<'a> Sync<'a> {
                     if let [(_, one)] = group {
                         got.index.push((*one).clone());
                         if !self.hand(got, out) {
-                            return Ok(Answered { all: false, ..ans });
+                            return Ok(false);
                         }
                     } else {
                         let (a, b) = group.split_at(group.len() / 2);
@@ -369,7 +363,7 @@ impl<'a> Sync<'a> {
                 if !read && !matches!(e.own_status, 404 | 410) {
                     match left.get(key.as_str()) {
                         Some((href, _)) if e.failed || !matches!(e.status, 404 | 410) => {
-                            ans.trouble.insert(href.clone());
+                            trouble.insert(href.clone());
                         }
                         Some(_) => {}
                         None => cut |= e.failed,
@@ -387,14 +381,14 @@ impl<'a> Sync<'a> {
                 }
             }
             if cut {
-                ans.trouble.extend(left.values().map(|x| x.0.clone()));
+                trouble.extend(left.values().map(|x| x.0.clone()));
             }
-            ans.all &= left.is_empty();
+            all &= left.is_empty();
             if !self.hand(got, out) {
-                return Ok(Answered { all: false, ..ans });
+                return Ok(false);
             }
         }
-        Ok(ans)
+        Ok(all)
     }
 
     /// The changes since the stored token (RFC 6578). None: the token is
@@ -443,7 +437,8 @@ impl<'a> Sync<'a> {
                 Some(_) => {}
             }
         }
-        out.complete = self.fetch(&want, &mut out)?.all;
+        let mut trouble = HashSet::new();
+        out.complete = self.fetch(&want, &mut out, &mut trouble)?;
         if self.stopped.get() {
             return Ok(Some(SyncOut { sync_token: self.s.sync_token.to_string(), ..out }));
         }
@@ -451,12 +446,12 @@ impl<'a> Sync<'a> {
         // same address since: asked for once more by name. When it says
         // nothing of one, or does not take the question, what the report
         // said is true. One it is in trouble with may be there
-        let trouble = match self.fetch(&gone, &mut out) {
+        match self.fetch(&gone, &mut out, &mut trouble) {
             // not now
             Err(e @ DavError::Status(408 | 423 | 425 | 429)) => return Err(e),
-            Err(DavError::NotFound | DavError::Status(400..=499)) => HashSet::new(),
-            r => r?.trouble,
-        };
+            Ok(_) | Err(DavError::NotFound | DavError::Status(400..=499)) => {}
+            Err(e) => return Err(e),
+        }
         out.complete &= trouble.is_empty();
         if self.stopped.get() {
             // the rest was not looked at again: not said yet
@@ -496,6 +491,9 @@ impl<'a> Sync<'a> {
                     want.insert(key.clone(), (href, e.etag));
                 }
                 here.insert(key);
+            } else if (e.failed || e.own_status >= 400) && self.key(&e.href).trim_end_matches('/') == self.own {
+                // the server failed on the whole: what is not listed may be there
+                whole = false;
             }
         }
         let mut out = SyncOut::default();
@@ -509,7 +507,8 @@ impl<'a> Sync<'a> {
         } else if whole {
             out.removed.extend(gone.iter().map(|(_, k)| k.href.clone()));
         }
-        let Answered { mut all, trouble } = self.fetch(&want, &mut out)?;
+        let mut trouble = HashSet::new();
+        let mut all = self.fetch(&want, &mut out, &mut trouble)?;
         let book = self.kind == Kind::Book;
         if doubt && !(out.fetched.is_empty() && (out.index.is_empty() || !book)) {
             whole = false;
@@ -1783,6 +1782,52 @@ mod tests {
             ) {
                 assert!(o.removed.is_empty() && !o.complete, "{i} {o:?}");
                 assert_eq!(o.sync_token, "t1");
+            }
+        }
+    }
+
+    #[test]
+    fn trouble_is_kept_over_the_groups() {
+        // 60 are deleted, says the report. Looked at once more: trouble
+        // with one in the first group, and the second is refused whole
+        let answer = |c: &Call, dir: &str, ext: &str| match kind(c) {
+            "delta" => multi(&((0..60).map(|i| bare(&format!("{dir}{i:02}.{ext}"), 404)).collect::<String>() + &token("t2"))),
+            _ if asked(c).len() == 50 => multi(&bare(&format!("{dir}00.{ext}"), 503)),
+            _ => Ok((403, String::new())),
+        };
+        let kc: Vec<Known> = (0..60).map(|i| known(&format!("{i:02}.ics"), "1", true)).collect();
+        let kb: Vec<Known> = (0..60).map(|i| have(&format!("{i:02}"), "1")).collect();
+        let fc = Fake::new(|c| answer(c, DIR, "ics"));
+        let fb = Fake::new(|c| answer(c, BDIR, "vcf"));
+        for (o, there) in [(sync(&fc, &input("", "t1", &kc)).unwrap(), url("00.ics")), (sync_groups(&fb, &book("", "t1", &kb), 999).1.unwrap(), vcf("00"))] {
+            assert!(!o.removed.contains(&there) && !o.complete, "{there}");
+            assert_eq!((o.removed.len(), o.sync_token.as_str()), (59, "t1"));
+        }
+    }
+
+    #[test]
+    fn a_list_that_failed_in_the_middle() {
+        let half = |dir: &str| format!("<d:response><d:href>{dir}</d:href><d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 500 X</d:status></d:propstat></d:response>");
+        let no_etag = |dir: &str| format!("<d:response><d:href>{dir}</d:href><d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>");
+        let entries: [(&dyn Fn(&str) -> String, bool); 7] = [
+            (&|d| bare(d, 500), false),
+            (&|d| bare(d.trim_end_matches('/'), 503), false),
+            (&|d| bare(d, 507), false),
+            (&|d| bare(d, 429), false),
+            (&|d| bare(d, 403), false),
+            (&half, false),
+            // it has no etag of its own: nothing wrong
+            (&no_etag, true),
+        ];
+        let kc = ["a", "b"].map(|n| known(&format!("{n}.ics"), "1", true));
+        let kb = ["a", "b"].map(|n| have(n, "1"));
+        for (i, (own, whole)) in entries.iter().enumerate() {
+            let answer = |c: &Call, dir: &str, ext: &str| if kind(c) == "props" { props("t2", "c2") } else { multi(&(own(dir) + &tag(&format!("{dir}a.{ext}"), "1"))) };
+            let fc = Fake::new(|c| answer(c, DIR, "ics"));
+            let fb = Fake::new(|c| answer(c, BDIR, "vcf"));
+            for o in [sync(&fc, &input("c1", "", &kc)).unwrap(), sync_groups(&fb, &book("c1", "", &kb), 999).1.unwrap()] {
+                assert_eq!((o.removed.len(), o.complete), (*whole as usize, *whole), "{i} {o:?}");
+                assert_eq!(o.sync_token, if *whole { "t2" } else { "" });
             }
         }
     }
