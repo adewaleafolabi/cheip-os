@@ -702,15 +702,23 @@ fn retype(params: &mut Vec<String>, want: &str) {
     }
 }
 
-/// A name split by its words when nothing else says how: family, given and
-/// suffix. The last word is the family name, but not a "Jr"
-fn split_name<'a>(words: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>, Vec<&'a str>) {
-    let names = words.len() - end_suffixes(words);
-    let (words, suffix) = words.split_at(names);
-    match words.split_last() {
-        Some((last, rest)) if !rest.is_empty() => (vec![*last], rest.to_vec(), suffix.to_vec()),
-        _ => (vec![], words.to_vec(), suffix.to_vec()),
-    }
+/// A name split by its words when nothing else says how
+#[derive(Default)]
+struct Split<'a> {
+    prefix: Vec<&'a str>,
+    given: Vec<&'a str>,
+    family: Vec<&'a str>,
+    suffix: Vec<&'a str>,
+}
+
+/// The last word is the family name, but not a "Jr". One word is the given
+/// name, after a title the family name
+fn split_name<'a>(words: &[&'a str]) -> Split<'a> {
+    let (words, suffix) = words.split_at(words.len() - end_suffixes(words));
+    let (prefix, words) = words.split_at(start_titles(words));
+    let given = if prefix.is_empty() && words.len() == 1 { 1 } else { words.len().saturating_sub(1) };
+    let (given, family) = words.split_at(given);
+    Split { prefix: prefix.to_vec(), given: given.to_vec(), family: family.to_vec(), suffix: suffix.to_vec() }
 }
 
 /// How many words at the end are suffixes; a name is more than those
@@ -718,21 +726,48 @@ fn end_suffixes(words: &[&str]) -> usize {
     words.iter().skip(1).rev().take_while(|w| is_suffix(w)).count()
 }
 
-/// A word that can be a given name: not "(work)", "Dr.", "R." or "Mr"
+/// How many words at the start are titles; a name is more than those
+fn start_titles(words: &[&str]) -> usize {
+    words.iter().take(words.len().saturating_sub(1)).take_while(|w| is_prefix(w)).count()
+}
+
+/// Which words are in brackets, all of "(from work)"
+fn in_brackets(words: &[&str]) -> Vec<bool> {
+    let mut out = vec![false; words.len()];
+    let mut start = None;
+    for (i, w) in words.iter().enumerate() {
+        if w.starts_with(['(', '[', '（']) {
+            start = start.or(Some(i));
+        }
+        if w.trim_end_matches([',', '.']).ends_with([')', ']', '）']) {
+            if let Some(s) = start.take() {
+                out[s..=i].fill(true);
+            }
+        }
+    }
+    out
+}
+
+/// A word that can be a given name: not "Dr.", "R." or "Mr"
 fn is_name(w: &str) -> bool {
-    let title = matches!(key(w).as_str(), "mr" | "mrs" | "ms" | "miss" | "dr" | "prof" | "sir" | "sig" | "dott" | "ing" | "avv");
-    w.starts_with(char::is_alphanumeric) && !w.ends_with('.') && !title && !is_suffix(w)
+    w.starts_with(char::is_alphanumeric) && !w.ends_with('.') && !is_prefix(w) && !is_suffix(w)
+}
+
+fn is_prefix(w: &str) -> bool {
+    matches!(key(w).as_str(), "mr" | "mrs" | "ms" | "dr" | "prof" | "sig" | "dott")
 }
 
 fn is_suffix(w: &str) -> bool {
     matches!(key(w).as_str(), "jr" | "sr" | "ii" | "iii" | "iv" | "phd" | "ph.d" | "md" | "m.d")
 }
 
-/// N for a new name
+/// N for a new name. What is in brackets is no part of it
 fn new_n(name: &str) -> String {
-    let (family, given, suffix) = split_name(&name.split_whitespace().collect::<Vec<_>>());
+    let all: Vec<&str> = name.split_whitespace().collect();
+    let words: Vec<&str> = all.iter().zip(in_brackets(&all)).filter(|(_, b)| !b).map(|(w, _)| *w).collect();
+    let s = if words.is_empty() { Split { given: all, ..Default::default() } } else { split_name(&words) };
     let text = |words: Vec<&str>| words.iter().map(|w| clean(w)).collect::<Vec<_>>().join(" ");
-    format!("{};{};;;{}", text(family), text(given), text(suffix))
+    format!("{};{};;{};{}", text(s.family), text(s.given), text(s.prefix), text(s.suffix))
 }
 
 /// A word to compare: "Rossi," is "rossi", "Jr." is "jr"
@@ -873,6 +908,7 @@ enum At {
 struct Old<'a> {
     text: &'a str,
     key: String,
+    bracket: bool,
     at: At,
     /// What it becomes; None: it goes
     to: Option<&'a str>,
@@ -881,53 +917,84 @@ struct Old<'a> {
     after: Vec<&'a str>,
 }
 
+impl Old<'_> {
+    /// Not a title and not in brackets: those say nothing about whose name
+    /// it is
+    fn names(&self) -> bool {
+        !self.bracket && !is_prefix(self.text) && !is_suffix(self.text) && !matches!(self.at, At::Word(p, _) if is_title(p))
+    }
+}
+
 /// A word of the new name
 struct New<'a> {
     text: &'a str,
     key: String,
+    bracket: bool,
     /// The old word it is, or stands for
     from: Option<usize>,
     /// It has its place in N already
     done: bool,
 }
 
-/// The value `n` of an N when the name changes from `old` to `new`: only the
-/// parts whose words changed do, and what `old` did not show stays
+/// The value `n` of an N when the name changes from `old` to `new`. A new
+/// name is written new. When some of the old one is left, only the parts
+/// whose words changed do, and what `old` did not show stays. In doubt `n`
+/// stays: FN has the name anyway
 fn change_n(n: &str, old: &str, new: &str) -> String {
     let raw = split_unescaped(n, ';');
     let mut parts: Vec<Part> = raw.iter().take(5).map(|r| Part::new(r)).collect();
     parts.resize_with(5, Part::default);
-    let mut was: Vec<Old> = old.split_whitespace().map(|text| Old { text, key: key(text), at: At::Nowhere, to: None, before: vec![], after: vec![] }).collect();
-    let mut now: Vec<New> = new.split_whitespace().map(|text| New { text, key: key(text), from: None, done: false }).collect();
+    let words: Vec<&str> = old.split_whitespace().collect();
+    let mut was: Vec<Old> = words.iter().zip(in_brackets(&words)).map(|(&text, bracket)| Old { text, key: key(text), bracket, at: At::Nowhere, to: None, before: vec![], after: vec![] }).collect();
+    let words: Vec<&str> = new.split_whitespace().collect();
+    let mut now: Vec<New> = words.iter().zip(in_brackets(&words)).map(|(&text, bracket)| New { text, key: key(text), bracket, from: None, done: false }).collect();
     // no name of a person is this long, and comparing takes its square
     if was.len() > 100 || now.len() > 100 {
         return n.to_string();
     }
     find_old(&mut parts, &mut was);
-    if was.iter().all(|o| o.at == At::Nowhere) {
+    if !was.iter().any(|o| o.names() && o.at != At::Nowhere) {
         // N is about another name, or its parts are not words of the old one
-        if !change_joined(&mut parts, old, new) {
-            return n.to_string();
+        return match change_joined(&mut parts, old, new) {
+            Some(true) => join_n(&parts, raw),
+            Some(false) => new_n(new),
+            None => n.to_string(),
+        };
+    }
+
+    // only capitals or spaces are others
+    let tight = |s: &str| s.split_whitespace().collect::<String>().to_lowercase();
+    if tight(old) == tight(new) {
+        if was.len() == now.len() {
+            was.iter_mut().zip(&now).for_each(|(o, w)| o.to = Some(w.text));
+            apply(&mut parts, &was);
         }
         return join_n(&parts, raw);
     }
 
     let gaps = match_words(&was, &mut now);
-    let shared = now.iter().any(|w| w.from.is_some());
+    if !now.iter().any(|w| !w.bracket && w.from.is_some_and(|i| was[i].names())) {
+        return new_n(new);
+    }
     claim_hidden(&mut parts, &mut now);
+    now.iter_mut().filter(|w| w.bracket && w.from.is_none()).for_each(|w| w.done = true);
     let suffix = take_suffixes(&parts, &was, &mut now);
-    let named: Vec<usize> = (0..3).filter(|&p| !parts[p].slots.is_empty()).collect();
-    let (titles, names): (Vec<&New>, Vec<&New>) = now.iter().filter(|w| !w.done).partition(|w| w.from.is_some_and(|i| matches!(was[i].at, At::Word(p, _) if is_title(p))));
-    let free: Vec<&str> = names.iter().map(|w| w.text).collect();
-    find_nickname(&parts, &mut was);
-    // one part has the whole name
-    let single = named.len() == 1 && !parts[named[0]].hidden() && was.iter().all(|o| o.at != At::Nowhere);
-    if !shared || (single && free.len() > 1) {
-        // nothing tells the given name from the family name
-        titles.iter().filter_map(|w| w.from.map(|i| (i, w.text))).for_each(|(i, text)| was[i].to = Some(text));
+    if let Some(split) = split_single(&parts, &was, &now) {
+        for w in &now {
+            if let Some(i) = w.from.filter(|&i| matches!(was[i].at, At::Word(p, _) if is_title(p))) {
+                was[i].to = Some(w.text);
+            }
+        }
         apply(&mut parts, &was);
-        put_name(&mut parts, &was, &free);
+        for (p, words) in [(FAMILY, split.family), (GIVEN, split.given), (PREFIX, split.prefix), (SUFFIX, split.suffix)] {
+            if !words.is_empty() {
+                parts[p].put(&words);
+            }
+        }
     } else {
+        find_nickname(&parts, &mut was);
+        let titles = start_titles(&words);
+        take_place(&was, &mut now, 0..titles, PREFIX);
         // "John Smith III (work)": not at the end, and still no family name
         now.iter_mut().skip(1).filter(|w| w.from.is_none() && is_suffix(w.text)).for_each(|w| w.done = true);
         pair_changed(&was, &mut now, gaps);
@@ -943,6 +1010,18 @@ fn change_n(n: &str, old: &str, new: &str) -> String {
         parts[SUFFIX].put(&suffix);
     }
     join_n(&parts, raw)
+}
+
+/// When one part has all of the old name, it does not say which word is the
+/// family name: the new name, split, if it has more than one word
+fn split_single<'a>(parts: &[Part], was: &[Old], now: &[New<'a>]) -> Option<Split<'a>> {
+    let filled = parts[..PREFIX].iter().filter(|p| !p.slots.is_empty()).count();
+    if filled != 1 || was.iter().any(|o| o.at == At::Nowhere) {
+        return None;
+    }
+    let in_title = |w: &New| w.from.is_some_and(|i| matches!(was[i].at, At::Word(p, _) if is_title(p)));
+    let words: Vec<&str> = now.iter().filter(|w| !w.done && !w.bracket && !in_title(w)).map(|w| w.text).collect();
+    Some(split_name(&words)).filter(|s| !s.family.is_empty() && !s.given.is_empty())
 }
 
 fn join_n(parts: &[Part], raw: Vec<String>) -> String {
@@ -981,46 +1060,27 @@ fn find_old(parts: &mut [Part], was: &mut [Old]) {
 }
 
 /// "山田太郎" is family and given name without a space, in one order or the
-/// other: the one that is still there stays. False: `old` is no such name
-fn change_joined(parts: &mut [Part], old: &str, new: &str) -> bool {
-    let text = |p: usize, parts: &[Part]| parts[p].slots.iter().map(|s| unescape(&s.raw)).collect::<String>();
-    let (family, given) = (text(FAMILY, parts), text(GIVEN, parts));
-    if family.is_empty() || given.is_empty() {
-        return false;
-    }
-    let (old, new) = (old.trim(), new.trim());
-    let family_first = old == format!("{family}{given}");
-    if !family_first && old != format!("{given}{family}") {
-        return false;
-    }
+/// other: the one that is still there stays. False: neither is, it is a new
+/// name. None: `old` is no such name
+fn change_joined(parts: &mut [Part], old: &str, new: &str) -> Option<bool> {
+    let text = |p: usize| parts[p].slots.iter().map(|s| unescape(&s.raw)).collect::<String>();
+    let (family, given) = (text(FAMILY), text(GIVEN));
+    let both = [format!("{family}{given}"), format!("{given}{family}")];
+    let old = both.iter().position(|b| b == old.trim()).filter(|_| !family.is_empty() && !given.is_empty())?;
     // only a space more, or the other order: the parts are the same
-    let tight: String = new.split_whitespace().collect();
-    if tight == format!("{family}{given}") || tight == format!("{given}{family}") {
-        return true;
+    if both.contains(&new.split_whitespace().collect()) {
+        return Some(true);
     }
-    let (first, last) = if family_first { (&family, &given) } else { (&given, &family) };
-    let (put_first, put_last) = match (new.strip_prefix(first.as_str()), new.strip_suffix(last.as_str())) {
-        (Some(rest), None) => (first.as_str(), rest.trim()),
-        (None, Some(rest)) => (rest.trim(), last.as_str()),
-        _ => ("", ""),
+    let order = if old == 0 { [(FAMILY, &family), (GIVEN, &given)] } else { [(GIVEN, &given), (FAMILY, &family)] };
+    let new = new.trim();
+    let (part, rest) = match (new.strip_prefix(order[0].1.as_str()), new.strip_suffix(order[1].1.as_str())) {
+        (Some(rest), None) => (order[1].0, rest),
+        (None, Some(rest)) => (order[0].0, rest),
+        _ => return Some(false),
     };
-    let (family_now, given_now) = if family_first { (put_first, put_last) } else { (put_last, put_first) };
-    let words = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-    let (family_now, given_now) = if put_first.is_empty() && put_last.is_empty() {
-        let all: Vec<&str> = new.split_whitespace().collect();
-        let (f, g, s) = split_name(&all);
-        (f.into_iter().map(String::from).collect(), g.into_iter().chain(s).map(String::from).collect())
-    } else {
-        (words(family_now), words(given_now))
-    };
-    for (p, before, after) in [(FAMILY, &family, family_now), (GIVEN, &given, given_now)] {
-        if *before == after.concat() {
-            continue;
-        }
-        parts[p].slots.iter_mut().for_each(|s| s.now = Some(vec![]));
-        parts[p].put(&after.iter().map(|w| w.as_str()).collect::<Vec<_>>());
-    }
-    true
+    parts[part].slots.iter_mut().for_each(|s| s.now = Some(vec![]));
+    parts[part].put(&rest.split_whitespace().collect::<Vec<_>>());
+    Some(true)
 }
 
 /// Gives each new word the old word it is: those in the same order first,
@@ -1080,12 +1140,7 @@ fn take_suffixes<'a>(parts: &[Part], was: &[Old], now: &mut [New<'a>]) -> Vec<&'
     let words: Vec<&str> = now.iter().map(|w| w.text).collect();
     let first = now.len() - end_suffixes(&words);
     if filled {
-        for j in first..now.len() {
-            if now[j].from.is_none() && !now[j].done {
-                now[j].from = (0..was.len()).find(|&i| matches!(was[i].at, At::Word(SUFFIX, _)) && now.iter().all(|w| w.from != Some(i)));
-                now[j].done = now[j].from.is_none();
-            }
-        }
+        take_place(was, now, first..now.len(), SUFFIX);
         return Vec::new();
     }
     let first = (first..now.len()).rev().take_while(|&j| now[j].from.is_none() && !now[j].done).last().unwrap_or(now.len());
@@ -1093,12 +1148,23 @@ fn take_suffixes<'a>(parts: &[Part], was: &[Old], now: &mut [New<'a>]) -> Vec<&'
     words[first..].to_vec()
 }
 
+/// Gives new titles the place of old ones that went from this part of N. The
+/// others N does not get: they are no given or family name
+fn take_place(was: &[Old], now: &mut [New], titles: std::ops::Range<usize>, part: usize) {
+    for j in titles {
+        if now[j].from.is_none() && !now[j].done {
+            now[j].from = (0..was.len()).find(|&i| matches!(was[i].at, At::Word(p, _) if p == part) && now.iter().all(|w| w.from != Some(i)));
+            now[j].done = now[j].from.is_none();
+        }
+    }
+}
+
 /// Finds the word that stands for a given name the old name did not show:
 /// "Bob Smith" for Smith;Robert. Only the one word before the family name
 /// does so for sure
 fn find_nickname(parts: &[Part], was: &mut [Old]) {
     let family = was.iter().position(|o| matches!(o.at, At::Word(FAMILY, _))).unwrap_or(0);
-    let mut before = was[..family].iter_mut().filter(|o| o.at == At::Nowhere && is_name(o.text));
+    let mut before = was[..family].iter_mut().filter(|o| o.at == At::Nowhere && !o.bracket && is_name(o.text));
     if let (true, Some(o), None) = (parts[GIVEN].hidden(), before.next(), before.next()) {
         o.at = At::Nick;
     }
@@ -1175,46 +1241,13 @@ fn apply(parts: &mut [Part], was: &[Old]) {
     if let Some(o) = was.iter().find(|o| o.at == At::Nick) {
         let slots = &mut parts[GIVEN].slots;
         // a second given name is as good as a middle one: it stays
-        if let Some(t) = o.to.filter(|t| is_name(t) && clean(t) != clean(o.text)) {
+        if let Some(t) = o.to.filter(|t| is_name(t) && key(t) != o.key) {
             slots[0].now = Some(vec![clean(t)]);
             slots[0].before = all(&o.before);
             slots[0].after = all(&o.after);
         } else {
             slots[0].before = all(&o.before);
             slots.last_mut().unwrap().after = all(&o.after);
-        }
-    }
-}
-
-/// Puts a whole name in N, where the old words are gone: the last word is
-/// the family name, unless N tells more. A family name that was not shown
-/// stays, and so does a given name no nickname stood for
-fn put_name(parts: &mut [Part], was: &[Old], words: &[&str]) {
-    if parts[FAMILY].hidden() && parts[GIVEN].hidden() {
-        return;
-    }
-    let claimed = |p: usize| parts[p].slots.iter().any(|s| s.claimed);
-    let nick = was.iter().any(|o| o.at == At::Nick);
-    let (mut family, mut given, suffix) = split_name(words);
-    given.extend(suffix);
-    if claimed(FAMILY) {
-        (family, given) = (vec![], words.to_vec());
-    } else if parts[FAMILY].hidden() {
-        (family, given) = (vec![], words.to_vec());
-        if was.iter().any(|o| o.at == At::Nowhere) {
-            // "Bob from work": as many words as the given name had
-            let shown = parts[GIVEN].slots.iter().filter(|s| s.shown).count();
-            given.truncate(if claimed(GIVEN) { 0 } else { shown });
-        }
-    } else if family.is_empty() && !nick && (claimed(GIVEN) || parts[GIVEN].hidden()) {
-        family = std::mem::take(&mut given);
-    }
-    if nick && parts[GIVEN].hidden() && given.iter().any(|w| is_name(w)) {
-        parts[GIVEN].slots[0].now = Some(vec![]);
-    }
-    for (p, words) in [(FAMILY, family), (GIVEN, given)] {
-        if !words.is_empty() {
-            parts[p].put(&words);
         }
     }
 }
@@ -1515,9 +1548,6 @@ mod tests {
         ] {
             assert_eq!(renamed(&[&format!("FN:{full}"), n], name), n, "{name}");
         }
-        // also when nothing of the old name is left
-        assert_eq!(renamed(&["FN:Bob", "N:Smith;Bob;Lee;;"], "Rob Lee Smith"), "N:Smith;Rob;Lee;;");
-        assert_eq!(renamed(&["FN:Bob Smith", "N:Smith;Robert;;;"], "Robert Jones"), "N:Jones;Robert;;;");
     }
 
     #[test]
@@ -1525,27 +1555,20 @@ mod tests {
         let bob = ["FN:Bob Smith", "N:Smith;Robert;James;Dr.;"];
         assert_eq!(renamed(&bob, "Rob Smith"), "N:Smith;Rob;James;Dr.;");
         assert_eq!(renamed(&bob, "Bob Jones"), "N:Jones;Robert;James;Dr.;");
-        assert_eq!(renamed(&bob, "Ada Jones"), "N:Jones;Ada;James;Dr.;");
         assert_eq!(renamed(&bob, "Smith"), bob[1]);
         assert_eq!(renamed(&["FN:Bob Smith (work)", bob[1]], "Bob Smith (gym)"), bob[1]);
         assert_eq!(renamed(&["FN:Maria Rossi", "N:De Luca;Maria;;;"], "Maria Bianchi"), "N:De Luca;Maria;;;");
         // a second given name is as good as a middle one
         assert_eq!(renamed(&["FN:Bob Smith", "N:Smith;Robert Lee;;;"], "Rob Smith"), "N:Smith;Rob Lee;;;");
-        assert_eq!(renamed(&["FN:John Smith", "N:Smith;John Quincy;;;"], "Ada Jones"), "N:Jones;Ada Quincy;;;");
-        assert_eq!(renamed(&["FN:Smith", "N:Smith;Robert;;;"], "Jones"), "N:Jones;Robert;;;");
-        // the family name went, the one word left is the given name
-        assert_eq!(renamed(&["FN:Bob Smith", "N:Smith;Robert;;;"], "Rob"), "N:;Rob;;;");
+        assert_eq!(renamed(&["FN:John Smith", "N:Smith;John Quincy;;;"], "Ada Smith"), "N:Smith;Ada Quincy;;;");
         // a family name that was never shown stays
         let work = ["FN:Bob from work", "N:Smith;Bob;;;"];
         assert_eq!(renamed(&work, "Bob from gym"), work[1]);
         assert_eq!(renamed(&work, "Rob from gym"), "N:Smith;Rob;;;");
-        assert_eq!(renamed(&work, "Rob at home"), "N:Smith;Rob;;;");
         assert_eq!(renamed(&["FN:Bob Plumber", work[1]], "Bob Carpenter"), work[1]);
-        assert_eq!(renamed(&["FN:Bob Plumber", work[1]], "Ada Carpenter"), "N:Smith;Ada;;;");
-        assert_eq!(renamed(&["FN:Bob", work[1]], "Rob"), "N:Smith;Rob;;;");
         assert_eq!(renamed(&["FN:Bob from work", "N:;Bob;;;"], "Bob from gym"), "N:;Bob;;;");
         // words that may not stand for Robert
-        for (old, new) in [("Smith plumber", "Smith electrician"), ("Mr Smith", "Dr Smith"), ("Uncle Bob Smith", "Aunt Bob Smith"), ("Bob Smith", "R. Smith"), ("Bob Smith", "Mr Smith")] {
+        for (old, new) in [("Smith plumber", "Smith electrician"), ("Mr Smith", "Dr Smith"), ("Uncle Bob Smith", "Aunt Bob Smith"), ("Bob Smith", "R. Smith"), ("Bob Smith", "Mr Smith"), ("(from work) Smith", "(from gym) Smith"), ("(from work) Smith", "[at the gym] Smith"), ("Bob Smith", "(Rob) Smith"), ("Bob Smith", "Bob Smith (from work)")] {
             assert_eq!(renamed(&[&format!("FN:{old}"), "N:Smith;Robert;;;"], new), "N:Smith;Robert;;;", "{old} to {new}");
         }
         assert_eq!(renamed(&["FN:Dr. Bob", "N:Smith;Robert;;Dr.;"], "Dr. Rob"), "N:Smith;Robert;;Dr.;");
@@ -1555,10 +1578,48 @@ mod tests {
     }
 
     #[test]
+    fn a_new_name_is_written_new() {
+        let bob = ["FN:Bob Smith", "N:Smith;Robert;James;Dr.;"];
+        let plumber = ["FN:Bob Plumber", "N:Smith;Bob;;;"];
+        for (card, name, n) in [
+            (bob, "Ada Jones", "N:Jones;Ada;;;"),
+            (bob, "Rob", "N:;Rob;;;"),
+            (bob, "Mr Jones", "N:Jones;;;Mr;"),
+            (bob, "Robert Jones", "N:Jones;Robert;;;"),
+            (bob, "Ada Maria Jones Jr. (work)", "N:Jones;Ada Maria;;;Jr."),
+            (plumber, "Mr Ada Carpenter", "N:Carpenter;Ada;;Mr;"),
+            (plumber, "Prof. Dr. Ada Carpenter", "N:Carpenter;Ada;;Prof. Dr.;"),
+            (plumber, "(from work)", "N:;(from work);;;"),
+            (["FN:Bob", plumber[1]], "Rob", "N:;Rob;;;"),
+            // a title and brackets are nothing of the old name
+            (["FN:Dr. Bob Smith (work)", bob[1]], "Dr. Ada Jones (work)", "N:Jones;Ada;;Dr.;"),
+            (["FN:Mr Smith", "N:Smith;Robert;;;"], "Mr Jones", "N:Jones;;;Mr;"),
+        ] {
+            assert_eq!(renamed(&card, name), n, "{name}");
+        }
+        let want = Shown { name: "Dott. Ada Lovelace (work)".into(), numbers: vec![] };
+        assert!(write_card("u", &want).contains("\r\nN:Lovelace;Ada;;Dott.;\r\n"));
+    }
+
+    #[test]
+    fn capitals_and_spaces_are_the_same_name() {
+        let n = "N:Smith;Robert;;;";
+        assert_eq!(renamed(&["FN:bob Smith", n], "Bob Smith"), n);
+        assert_eq!(renamed(&["FN:bob smith", n], "BOB SMITH"), "N:SMITH;Robert;;;");
+        assert_eq!(renamed(&["FN:bob Smith", n], "Bob Jones"), "N:Jones;Robert;;;");
+        assert_eq!(renamed(&["FN:BobSmith Lee", "N:Lee;BobSmith;;;"], "Bob Smith Lee"), "N:Lee;BobSmith;;;");
+        assert_eq!(renamed(&["FN:Bob  Smith", n], "Bob Smith"), n);
+        // a title is no given name
+        assert_eq!(renamed(&["FN:Bob Smith", "N:Smith;Bob;;;"], "Mr Bob Smith"), "N:Smith;Bob;;;");
+        assert_eq!(renamed(&["FN:Dott. Bob Smith", "N:Smith;Bob;;Dott.;"], "Prof Bob Smith"), "N:Smith;Bob;;Prof;");
+    }
+
+    #[test]
     fn a_name_in_one_part_only() {
         assert_eq!(renamed(&["FN:Ada", "N:;Ada;;;"], "Ada Lovelace"), "N:Lovelace;Ada;;;");
         assert_eq!(renamed(&["FN:Mario Rossi", "N:;Mario Rossi;;;"], "Mario Bianchi"), "N:Bianchi;Mario;;;");
         assert_eq!(renamed(&["FN:Maria", "N:;Maria;;Dott.;"], "Maria Rossi"), "N:Rossi;Maria;;Dott.;");
+        assert_eq!(renamed(&["FN:Ada", "N:;Ada;;;"], "Ada (work)"), "N:;Ada;;;");
         assert_eq!(renamed(&["FN:rossi", "N:rossi;;;;"], "Rossi"), "N:Rossi;;;;");
     }
 
