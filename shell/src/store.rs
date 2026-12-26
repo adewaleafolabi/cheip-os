@@ -527,18 +527,21 @@ pub fn move_item(list: &mut Vec<String>, from: usize, to: usize) {
 
 /// Confronto numeri ignorando spazi e prefisso internazionale italiano
 pub fn same_number(a: &str, b: &str) -> bool {
-    let norm = |s: &str| {
-        let d: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
-        d.strip_prefix("0039").or_else(|| d.strip_prefix("39").filter(|r| r.len() >= 9)).unwrap_or(&d).to_string()
-    };
-    let (x, y) = (norm(a), norm(b));
+    number_key(a).is_some_and(|x| number_key(b).is_some_and(|y| x == y))
+}
+
+/// What `same_number` compares, to look a number up among many. None: no
+/// number at all, the same as no other
+pub fn number_key(s: &str) -> Option<(bool, String)> {
+    let d: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    let n = d.strip_prefix("0039").or_else(|| d.strip_prefix("39").filter(|r| r.len() >= 9)).unwrap_or(&d);
+    if !n.is_empty() {
+        return Some((true, n.to_string()));
+    }
     // senders written in letters (a bank, the operator) have no digits: the
     // same name is the same sender, or each text made its own conversation
-    if x.is_empty() && y.is_empty() {
-        let (a, b) = (a.trim(), b.trim());
-        return !a.is_empty() && a.eq_ignore_ascii_case(b);
-    }
-    !x.is_empty() && x == y
+    let name = s.trim();
+    (!name.is_empty()).then(|| (false, name.to_ascii_lowercase()))
 }
 
 pub struct Store {
