@@ -250,13 +250,11 @@ struct Sync<'a> {
     group: Option<RefCell<Group<'a>>>,
     /// `group` said to stop: no request after that
     stopped: Cell<bool>,
-    /// the hrefs that `group` was told are gone
-    told: RefCell<HashSet<String>>,
 }
 
 impl<'a> Sync<'a> {
     fn new(http: &'a dyn Http, s: &'a SyncIn<'a>) -> Self {
-        let mut c = Sync { http, s, known: HashMap::new(), own: String::new(), kind: Kind::Calendar, group: None, stopped: Cell::new(false), told: RefCell::default() };
+        let mut c = Sync { http, s, known: HashMap::new(), own: String::new(), kind: Kind::Calendar, group: None, stopped: Cell::new(false) };
         c.own = c.key(s.cal).trim_end_matches('/').to_string();
         c.known = s.known.iter().map(|k| (c.key(&k.href), k)).collect();
         c
@@ -312,7 +310,6 @@ impl<'a> Sync<'a> {
                 self.go_on(&got);
             }
             got.fetched.iter_mut().for_each(|c| c.2 = String::new());
-            self.told.borrow_mut().extend(got.removed.iter().cloned());
         }
         out.fetched.append(&mut got.fetched);
         out.index.append(&mut got.index);
@@ -595,19 +592,20 @@ pub fn sync(http: &dyn Http, s: &SyncIn) -> Result<SyncOut, DavError> {
 /// soon as it is read (`fetched`, `index` and `removed`; no tokens): what
 /// was read stays read when the rest fails. False stops: then the result
 /// is not `complete`. An empty group only asks if there is time to go on.
-/// The result has the tokens, and of the three lists only what no group
-/// got.
+/// The result has the tokens and everything that is `removed`, also what a
+/// group had: only here `complete` says whether it can be taken for certain.
+/// `fetched` and `index` are empty, the groups had them all.
 ///
 /// The caller stores the cards in `index` (too big to read) as known too,
 /// with `has_raw` true, or a full list asks for them each time; and `ctag`
 /// and `sync_token` from every Ok, also one that is not `complete`: they
-/// are then the ones to go on from
+/// are then the ones to go on from. Except when the stored ones were cleared
+/// while this ran (`Store::set_book_state` sees to both)
 pub fn sync_book(http: &dyn Http, s: &SyncIn, group: &mut dyn FnMut(&SyncOut) -> bool) -> Result<SyncOut, DavError> {
     let c = Sync { kind: Kind::Book, group: Some(RefCell::new(group)), ..Sync::new(http, s) };
     let mut out = c.run()?;
     out.fetched.clear();
     out.index.clear();
-    out.removed.retain(|h| !c.told.borrow().contains(h));
     Ok(out)
 }
 
@@ -1568,6 +1566,17 @@ mod tests {
     }
 
     #[test]
+    fn the_end_repeats_what_is_gone() {
+        // a group said it, before it was known whether the sync completes
+        let k = [have("b", "0")];
+        let f = Fake::new(|c| if kind(c) == "delta" { multi(&(bare(&format!("{BDIR}b.vcf"), 404) + &token("t2"))) } else { multi(&bare(&format!("{BDIR}b.vcf"), 404)) });
+        let (g, end) = sync_groups(&f, &book("", "t1", &k), 9);
+        let end = end.unwrap();
+        assert_eq!((g.len(), &g[0].removed, g[0].complete), (1, &vec![vcf("b")], false));
+        assert_eq!((&end.removed, end.complete), (&vec![vcf("b")], true));
+    }
+
+    #[test]
     fn full_list_when_the_token_is_refused() {
         let k = [have("a", "0"), have("gone", "1"), have("same", "1")];
         // `daily` is for calendars: a book has no days
@@ -1684,11 +1693,11 @@ mod tests {
         assert_eq!(g.iter().map(|g| g.fetched.len()).collect::<Vec<_>>(), [50, 10]);
         assert!(nothing(&end) && !end.complete);
         assert_eq!((end.sync_token.as_str(), end.ctag.as_str()), ("", ""));
-        // a 404 for each: gone. The groups say it, the end does not repeat it
+        // a 404 for each: gone. The groups say it, and the end once more
         let gone = |c: &Call| multi(&asked(c).iter().map(|h| bare(h, 404)).collect::<String>());
         let (_, g, end) = run(&gone, 200, 9);
         assert_eq!(g.iter().map(|g| g.removed.len()).collect::<Vec<_>>(), [50, 10]);
-        assert!(nothing(&end) && end.complete);
+        assert_eq!((end.removed.len(), end.fetched.len(), end.index.len(), end.complete), (60, 0, 0, true));
         // left out of the answer (Nextcloud): each by its own address
         let silent = |_: &Call| multi("");
         let (kinds, g, end) = run(&silent, 404, 999);
@@ -1705,7 +1714,7 @@ mod tests {
         // stopped: no question more
         let (kinds, _, end) = run(&gone, 404, 1);
         assert_eq!(kinds, ["props", "etags", "cards"]);
-        assert!(nothing(&end) && !end.complete);
+        assert_eq!((end.removed.len(), end.complete), (50, false));
 
         for body in ["<html>sign in</html>", ""] {
             let f = Fake::new(|c| if kind(c) == "props" { props("t2", "c2") } else { Ok((200, body.into())) });

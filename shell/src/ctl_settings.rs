@@ -1699,10 +1699,10 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 d.notes.clear();
                 d.messages.clear();
                 d.calls.clear();
-                d.contacts.clear();
                 crate::controller::wipe_calendar(d, true);
                 d.alarms.clear();
-                s.store.save();
+                s.store.erase_contacts();
+                s.store.save_all();
                 crate::ctl_clock::push_alarms(&ui, &[]);
                 // the events are on the home screen too
                 crate::controller::push_calendar(&ui, &s);

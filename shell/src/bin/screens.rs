@@ -480,20 +480,14 @@ fn main() {
         tap(cx + (w - cx) / 2.0, top + 80.0);
         ctx.advance(800);
         ctx.shot("contacts-sheet");
-        // Edit: the fourth of the sheet's actions
+        // Edit: the fourth of the sheet's five actions
         let sheet_h = (380.0f32 + 2.0 * 64.0 + 8.0).min(h - 40.0);
-        tap(12.0 + (w - 24.0) * 7.0 / 8.0, h - sheet_h + 194.0 + 24.0);
+        tap(12.0 + (w - 24.0) * 7.0 / 10.0, h - sheet_h + 194.0 + 24.0);
         ctx.advance(800);
         ctx.shot("contacts-edit");
         ui.global::<Phone>().invoke_form_add();
         ctx.advance(400);
         ctx.shot("contacts-edit-added");
-        // the new row takes Luca's only number: Luca goes, and a toast says so
-        let ph = ui.global::<Phone>();
-        ph.invoke_form_set(2, "other".into(), "+39 347 556 7788".into());
-        ph.invoke_save_contact("+39 333 123 4567".into(), "Marco".into());
-        ctx.advance(600);
-        ctx.shot("contacts-moved-toast");
         shell.invoke_close_app();
         ctx.advance(800);
         open("messages");

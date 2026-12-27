@@ -2,6 +2,7 @@
 
 use crate::caldav::RemoteCal;
 use crate::ics::IcsEvent;
+use crate::vcard::{Edit, Shown};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -124,6 +125,11 @@ pub struct Account {
     pub last_sync: i64,
     /// What went wrong the last time, empty when it worked
     pub error: String,
+    /// The same for its contacts: they can be on another server
+    pub card_server: String,
+    pub card_home: String,
+    pub card_error: String,
+    pub card_sync: i64,
 }
 
 /// A calendar of an account
@@ -219,6 +225,128 @@ pub struct Pending {
     pub moved: Option<Box<Move>>,
 }
 
+/// An address book of an account
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct AddressBook {
+    /// "a1/b1"...: never given twice
+    pub id: String,
+    pub account: String,
+    /// Absolute URL
+    pub href: String,
+    pub name: String,
+    /// Where the last sync got to, not what the server says now. Kept in
+    /// cards.json with the contacts they are true for: one file, so they
+    /// cannot be out of step (`Store::set_book_state`)
+    #[serde(skip)]
+    pub ctag: String,
+    #[serde(skip)]
+    pub sync_token: String,
+    pub writable: bool,
+    #[serde(default = "yes")]
+    pub shown: bool,
+    /// As `AccountCal::missing_since`
+    #[serde(skip_serializing_if = "there")]
+    pub missing_since: i64,
+}
+
+/// A contact the server has (cards.json). One it does not have yet is a
+/// `Contact` with `going` set
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct BookContact {
+    /// Never given twice, in either list
+    pub id: i64,
+    /// `AddressBook::id`
+    pub book: String,
+    /// Absolute URL
+    pub href: String,
+    pub etag: String,
+    pub uid: String,
+    /// What the phone shows: with a change waiting, what the person wants
+    pub name: String,
+    /// None: known, but shown nowhere
+    pub numbers: Vec<PhoneNumber>,
+    /// The phone's own, the server is not told
+    pub favorite: bool,
+    /// A change waits: the last the phone knows of the server's version. In
+    /// the file this is what `name` and `numbers` hold
+    #[serde(skip)]
+    pub server: Option<Shown>,
+    /// A delete waits: shown nowhere
+    #[serde(skip)]
+    pub deleted: bool,
+    /// New from this phone, and no sync has named its address yet: some
+    /// servers keep a new card under an address of their own
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
+}
+
+/// The contacts of all address books. Not in `Data`: that is written at
+/// every message and call
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Cards {
+    pub contacts: Vec<BookContact>,
+}
+
+/// A version of a contact that went out to the server
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Sent {
+    Put(Shown),
+    Delete,
+}
+
+/// A change to a contact of an account that the server does not have yet.
+/// One per contact at most. It says what the person wants, not a text to
+/// send: the card is read again just before it is changed
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct CardChange {
+    /// Stays when a later change to the contact joins this one
+    pub seq: i64,
+    pub contact: i64,
+    /// `AddressBook::id`
+    pub book: String,
+    /// Absolute URL
+    pub href: String,
+    pub uid: String,
+    /// "put" or "delete"
+    pub op: String,
+    /// The contact is still in `Data::contacts`: the server does not have
+    /// it, as far as we know (see `sent`)
+    pub is_new: bool,
+    /// The server's version the change was made on
+    pub before: Shown,
+    /// What the person wants; each number knows its place in `before`
+    pub after: Edit,
+    /// What went out so far, the latest last. An answer can be lost, so the
+    /// server may have any of these: then the change there was our own
+    pub sent: Vec<Sent>,
+    /// For each of `sent`, the place in it of each number of `after`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Vec<Option<usize>>>,
+    /// The person was told that the server does not take it
+    pub told: bool,
+    /// As `BookContact::unseen`, for when cards.json is lost
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
+    /// For the messages to the person
+    pub title: String,
+}
+
+/// A contact of either list, as the screens see it
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Person<'a> {
+    pub id: i64,
+    pub name: &'a str,
+    pub numbers: &'a [PhoneNumber],
+    pub favorite: bool,
+    /// `AddressBook::id`; empty: on this phone
+    pub book: &'a str,
+    /// Can it be changed and deleted?
+    pub writable: bool,
+}
+
 /// What went with an account
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Removed {
@@ -226,6 +354,9 @@ pub struct Removed {
     pub cals: Vec<String>,
     /// Events on their way into the account that are back where they were
     pub back: Vec<Event>,
+    /// The names of the contacts the server did not have yet: they are the
+    /// phone's own again
+    pub contacts: Vec<String>,
 }
 
 /// Where an event was moved to, and what brings it back
@@ -275,16 +406,23 @@ impl PhoneNumber {
     }
 }
 
-/// A person or a place with one or more numbers. A number belongs to one
-/// contact only: the first one is what Call and Message use from the list
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// A person or a place with one or more numbers: the first one is what Call
+/// and Message use from the list. A number can be in more than one contact.
+/// These are the phone's own, and those an account's server does not have
+/// yet; the others are in `Cards`
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(from = "ContactOnDisk", into = "ContactOnDisk")]
 pub struct Contact {
+    /// Never given twice; 0 until the store has it
+    pub id: i64,
     pub name: String,
     pub numbers: Vec<PhoneNumber>,
     /// Starred: on top of the contacts list
     #[serde(default)]
     pub favorite: bool,
+    /// The address book it is on its way to (`AddressBook::id`), with its
+    /// change in `Data::card_changes`. Empty: the phone's own
+    pub going: String,
 }
 
 /// What the file holds. 0.6.42 and before read and write a single
@@ -299,6 +437,10 @@ struct ContactOnDisk {
     numbers: Vec<PhoneNumber>,
     #[serde(default)]
     favorite: bool,
+    #[serde(default)]
+    id: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    going: String,
 }
 
 impl From<ContactOnDisk> for Contact {
@@ -307,19 +449,19 @@ impl From<ContactOnDisk> for Contact {
         if numbers.is_empty() && !d.number.is_empty() {
             numbers.push(PhoneNumber::new(&d.number, "mobile"));
         }
-        Contact { name: d.name, numbers, favorite: d.favorite }
+        Contact { id: d.id, name: d.name, numbers, favorite: d.favorite, going: d.going }
     }
 }
 
 impl From<Contact> for ContactOnDisk {
     fn from(c: Contact) -> Self {
-        ContactOnDisk { number: c.first().to_string(), name: c.name, numbers: c.numbers, favorite: c.favorite }
+        ContactOnDisk { number: c.first().to_string(), name: c.name, numbers: c.numbers, favorite: c.favorite, id: c.id, going: c.going }
     }
 }
 
 impl Contact {
     pub fn new(name: &str, numbers: Vec<PhoneNumber>) -> Self {
-        Contact { name: name.into(), numbers, favorite: false }
+        Contact { name: name.into(), numbers, ..Default::default() }
     }
 
     /// The number Call and Message use from the list ("" with none)
@@ -425,6 +567,18 @@ pub struct Data {
     /// So that a reminder or an open sheet never means another event
     #[serde(default)]
     pub last_event: i64,
+    /// The accounts' address books and the changes to their contacts. The
+    /// contacts themselves are in `Store::cards`
+    #[serde(default)]
+    pub books: Vec<AddressBook>,
+    #[serde(default)]
+    pub card_changes: Vec<CardChange>,
+    #[serde(default)]
+    pub last_contact: i64,
+    #[serde(default)]
+    pub last_book: i64,
+    #[serde(default)]
+    pub last_card_change: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -545,8 +699,11 @@ pub fn number_key(s: &str) -> Option<(bool, String)> {
 }
 
 pub struct Store {
-    path: Option<PathBuf>,
+    pub(crate) path: Option<PathBuf>,
     pub data: Data,
+    /// The contacts the accounts' servers have, in a file of their own
+    /// (`save_cards`). Changed only by the functions in `cards.rs`
+    pub cards: Cards,
     /// how often it was saved
     #[cfg(test)]
     pub saves: std::cell::Cell<usize>,
@@ -576,10 +733,12 @@ impl Store {
         let mut st = Store {
             path: Some(path),
             data,
+            cards: Cards::default(),
             #[cfg(test)]
             saves: Default::default(),
         };
         st.ensure_ids();
+        st.load_cards();
         // an older version in between drops the accounts it does not know,
         // but keeps their events
         let d = &mut st.data;
@@ -602,13 +761,16 @@ impl Store {
         let mut st = Store {
             path: None,
             data,
+            cards: Cards::default(),
             #[cfg(test)]
             saves: Default::default(),
         };
         st.ensure_ids();
+        st.settle_cards(None);
         st
     }
 
+    /// data.json only: `save_cards` writes the accounts' contacts
     pub fn save(&self) {
         #[cfg(test)]
         self.saves.set(self.saves.get() + 1);
@@ -792,11 +954,6 @@ impl Store {
         days
     }
 
-    /// The contact that has this number, among all its numbers
-    pub fn contact(&self, number: &str) -> Option<&Contact> {
-        self.data.contacts.iter().find(|c| c.has(number))
-    }
-
     /// An id for a new event, never given before
     fn new_event_id(&mut self) -> i64 {
         self.data.last_event += 1;
@@ -872,14 +1029,16 @@ impl Store {
         id
     }
 
-    /// An account with its calendars, events and unsent changes. The caller
-    /// drops the files of its calendars (`calcache::forget`, in the
-    /// background) and the password (`accounts::set_pass`), and tells the
-    /// user which events came back
+    /// An account with its calendars, events, address books, contacts and
+    /// unsent changes. The caller saves (`save_all`), drops
+    /// the files of its calendars (`calcache::forget`, in the background)
+    /// and the password (`accounts::set_pass`), and tells the user what
+    /// came back
     #[must_use = "the calcache files are the caller's to remove, and the user has to know what came back"]
     pub fn remove_account(&mut self, id: &str) -> Removed {
         self.data.accounts.retain(|a| a.id != id);
-        self.drop_account_cals(|c| c.account == id)
+        let contacts = self.drop_books(|b| b.account == id);
+        Removed { contacts, ..self.drop_account_cals(|c| c.account == id) }
     }
 
     /// Drops these calendars with their events and unsent changes. An
@@ -904,7 +1063,7 @@ impl Store {
             self.data.events.retain(|e| !ids.contains(&e.cal));
             self.data.pending.retain(|p| !ids.contains(&p.cal));
         }
-        Removed { cals: ids, back }
+        Removed { cals: ids, back, ..Default::default() }
     }
 
     /// The account's calendars as the server lists them now. A known one
@@ -1127,100 +1286,9 @@ impl Store {
         e.repeats || e.multi_day || !(e.cal.is_empty() || self.data.account_cals.iter().any(|c| c.id == e.cal && c.writable))
     }
 
+    /// The name to show for a number (`who`)
     pub fn contact_name(&self, number: &str) -> Option<String> {
-        self.contact(number).map(|c| c.name.clone())
-    }
-
-    pub fn add_contact(&mut self, name: &str, number: &str) {
-        if let Some(c) = self.data.contacts.iter_mut().find(|c| c.has(number)) {
-            c.name = name.to_string();
-            return;
-        }
-        self.data.contacts.push(Contact::new(name, vec![PhoneNumber::new(number, "mobile")]));
-        self.data.contacts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    }
-
-    /// Edit the contact that has the `old` number (or add one when there is
-    /// none). Empty numbers and repeats are dropped; a number that belonged
-    /// to another contact moves here, and a contact left with no number goes.
-    /// Gives the names of the contacts that went, to tell the person
-    pub fn save_contact(&mut self, old: &str, name: &str, numbers: &[PhoneNumber]) -> Vec<String> {
-        let mut list: Vec<PhoneNumber> = Vec::new();
-        for n in numbers {
-            let num = n.number.trim();
-            if !num.is_empty() && !list.iter().any(|x| same_number(&x.number, num)) {
-                list.push(PhoneNumber::new(num, &n.label));
-            }
-        }
-        if list.is_empty() {
-            return Vec::new();
-        }
-        let at = if old.is_empty() { None } else { self.data.contacts.iter().position(|c| c.has(old)) };
-        let at = match at {
-            Some(i) => {
-                let c = &mut self.data.contacts[i];
-                c.name = name.to_string();
-                c.numbers = list.clone();
-                i
-            }
-            None => {
-                self.data.contacts.push(Contact::new(name, list.clone()));
-                self.data.contacts.len() - 1
-            }
-        };
-        for (i, c) in self.data.contacts.iter_mut().enumerate() {
-            if i != at {
-                c.numbers.retain(|n| !list.iter().any(|x| same_number(&x.number, &n.number)));
-            }
-        }
-        let gone = self.data.contacts.iter().filter(|c| c.numbers.is_empty()).map(|c| c.name.clone()).collect();
-        self.data.contacts.retain(|c| !c.numbers.is_empty());
-        self.data.contacts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        gone
-    }
-
-    /// Adds contacts from a file (vCard import). A contact that shares a
-    /// number with one already here is merged into it: its other numbers are
-    /// added, the name already here stays. Gives (added, merged)
-    pub fn import_contacts(&mut self, list: Vec<Contact>) -> (usize, usize) {
-        let (mut added, mut merged) = (0, 0);
-        for c in list {
-            let fresh: Vec<PhoneNumber> = c
-                .numbers
-                .iter()
-                .filter(|n| !n.number.trim().is_empty() && !self.data.contacts.iter().any(|x| x.has(&n.number)))
-                .cloned()
-                .collect();
-            match self.data.contacts.iter_mut().find(|x| c.numbers.iter().any(|n| x.has(&n.number))) {
-                Some(x) => {
-                    x.numbers.extend(fresh);
-                    merged += 1;
-                }
-                None if !fresh.is_empty() => {
-                    let name = if c.name.trim().is_empty() { fresh[0].number.clone() } else { c.name.trim().to_string() };
-                    self.data.contacts.push(Contact { name, numbers: fresh, favorite: c.favorite });
-                    added += 1;
-                }
-                None => {}
-            }
-        }
-        self.data.contacts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        (added, merged)
-    }
-
-    /// Removes the whole contact that has this number
-    pub fn remove_contact(&mut self, number: &str) {
-        self.data.contacts.retain(|c| !c.has(number));
-    }
-
-    pub fn toggle_favorite(&mut self, number: &str) -> bool {
-        match self.data.contacts.iter_mut().find(|c| c.has(number)) {
-            Some(c) => {
-                c.favorite = !c.favorite;
-                c.favorite
-            }
-            None => false,
-        }
+        self.who(number).map(|p| p.name.to_string())
     }
 
     pub fn is_blocked(&self, number: &str) -> bool {
@@ -1328,6 +1396,12 @@ mod tests {
         Message { number: number.into(), text: text.into(), ts, outgoing, read: outgoing, ..Default::default() }
     }
 
+    /// Saves a contact of the phone as the form does (id 0: a new one)
+    fn save(s: &mut Store, id: i64, name: &str, numbers: &[(&str, &str)]) -> Option<i64> {
+        let numbers = numbers.iter().map(|(n, l)| crate::vcard::Wanted { number: n.to_string(), label: l.to_string(), from: None }).collect();
+        s.save_person(id, "", Edit { name: name.into(), numbers })
+    }
+
     #[test]
     fn block_unblock() {
         let mut s = Store::memory(Data::default());
@@ -1397,15 +1471,15 @@ mod tests {
     #[test]
     fn contacts_edit_favorite_remove() {
         let mut s = Store::memory(Data::default());
-        s.add_contact("Bea", "+39 333 1");
-        s.add_contact("Ada", "+39 333 2");
+        let bea = save(&mut s, 0, "Bea", &[("+39 333 1", "mobile")]).unwrap();
+        let ada = save(&mut s, 0, "Ada", &[("+39 333 2", "mobile")]).unwrap();
         assert_eq!(s.data.contacts[0].name, "Ada");
-        s.save_contact("+39 333 1", "Beatrice", &[PhoneNumber::new("+39 333 9", "mobile")]);
+        assert_eq!(save(&mut s, bea, "Beatrice", &[("+39 333 9", "mobile")]), Some(bea));
         assert_eq!(s.contact_name("+39 333 9").as_deref(), Some("Beatrice"));
-        assert!(s.toggle_favorite("+39 333 9"));
-        s.save_contact("", "Carlo", &[PhoneNumber::new("+39 333 7", "work")]);
+        assert!(s.toggle_favorite(bea));
+        save(&mut s, 0, "Carlo", &[("+39 333 7", "work")]);
         assert_eq!(s.data.contacts.len(), 3);
-        s.remove_contact("+39 333 2");
+        s.remove_person(ada);
         assert_eq!(s.data.contacts.len(), 2);
         let old: Data = serde_json::from_str(r#"{"contacts":[{"name":"a","number":"1"}]}"#).unwrap();
         assert!(!old.contacts[0].favorite);
@@ -1414,44 +1488,38 @@ mod tests {
     #[test]
     fn contact_with_many_numbers() {
         let mut s = Store::memory(Data::default());
-        let nums = [
-            PhoneNumber::new("+39 333 1", "mobile"),
-            PhoneNumber::new("  ", "home"),
-            PhoneNumber::new("02 555 1", "work"),
-            PhoneNumber::new("+39 333 1", "other"),
-        ];
-        s.save_contact("", "Ada", &nums);
+        let ada = save(&mut s, 0, "Ada", &[("+39 333 1", "mobile"), ("  ", "home"), ("02 555 1", "work"), ("+39 333 1", "other")]).unwrap();
         // the empty one and the repeat are dropped, the order is kept
         assert_eq!(s.data.contacts.len(), 1);
         assert_eq!(s.data.contacts[0].numbers, vec![PhoneNumber::new("+39 333 1", "mobile"), PhoneNumber::new("02 555 1", "work")]);
         // any of its numbers finds it
         assert_eq!(s.contact_name("025551").as_deref(), Some("Ada"));
-        assert_eq!(s.contact("+39 333 1").map(|c| c.first()), Some("+39 333 1"));
-        // edited through its second number: the first one can go
-        s.save_contact("02 555 1", "Ada L.", &[PhoneNumber::new("02 555 1", "work"), PhoneNumber::new("+39 333 3", "home")]);
+        assert_eq!(s.who("+39 333 1").map(|c| c.numbers[0].number.as_str()), Some("+39 333 1"));
+        // the first one can go
+        save(&mut s, ada, "Ada L.", &[("02 555 1", "work"), ("+39 333 3", "home")]);
         assert_eq!(s.contact_name("+39 333 3").as_deref(), Some("Ada L."));
         assert!(s.contact_name("+39 333 1").is_none());
-        // a number taken from another contact moves; that contact keeps its other numbers
-        assert!(s.save_contact("", "Bea", &[PhoneNumber::new("+39 333 3", "mobile")]).is_empty());
-        assert_eq!(s.contact_name("+39 333 3").as_deref(), Some("Bea"));
-        assert_eq!(s.contact("02 555 1").map(|c| c.numbers.len()), Some(1));
-        // ...and one left with no number is gone
-        assert_eq!(s.save_contact("", "Carlo", &[PhoneNumber::new("02 555 1", "work")]), vec!["Ada L.".to_string()]);
-        assert_eq!(s.data.contacts.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["Bea", "Carlo"]);
-        // nothing to save without a number
-        s.save_contact("", "Nobody", &[PhoneNumber::new("", "mobile")]);
-        assert_eq!(s.data.contacts.len(), 2);
-        // removing through any number removes the whole contact
-        s.save_contact("02 555 1", "Carlo", &[PhoneNumber::new("02 555 1", "work"), PhoneNumber::new("+1 555 0100", "x")]);
-        assert_eq!(s.contact("+1 555 0100").map(|c| c.numbers[1].label.as_str()), Some("other"));
-        s.remove_contact("+1 555 0100");
-        assert!(s.contact_name("02 555 1").is_none());
+        // a number another contact has stays there too
+        save(&mut s, 0, "Bea", &[("+39 333 3", "mobile")]);
+        let carlo = save(&mut s, 0, "Carlo", &[("02 555 1", "work")]).unwrap();
+        assert_eq!(s.person(ada).map(|c| c.numbers.len()), Some(2));
+        assert_eq!(s.data.contacts.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["Ada L.", "Bea", "Carlo"]);
+        // nothing to save without a number or a name
+        assert_eq!(save(&mut s, 0, "Nobody", &[("", "mobile")]), None);
+        assert_eq!(save(&mut s, ada, " ", &[("1", "mobile")]), None);
+        assert_eq!(s.data.contacts.len(), 3);
+        // any other kind is "other"
+        save(&mut s, carlo, "Carlo", &[("02 555 1", "work"), ("+1 555 0100", "x")]);
+        assert_eq!(s.who("+1 555 0100").map(|c| c.numbers[1].label.as_str()), Some("other"));
+        s.remove_person(carlo);
+        assert!(s.contact_name("+1 555 0100").is_none());
+        assert_eq!(s.contact_name("02 555 1").as_deref(), Some("Ada L."));
     }
 
     #[test]
     fn import_merges_by_number() {
         let mut s = Store::memory(Data::default());
-        s.save_contact("", "Ada", &[PhoneNumber::new("+39 333 1", "mobile")]);
+        save(&mut s, 0, "Ada", &[("+39 333 1", "mobile")]);
         let file = vec![
             // same number written another way: merged, the work number added, the name kept
             Contact::new("Ada Lovelace", vec![PhoneNumber::new("+393331", "mobile"), PhoneNumber::new("02 1", "work")]),
@@ -1461,9 +1529,9 @@ mod tests {
         ];
         assert_eq!(s.import_contacts(file), (1, 2));
         assert_eq!(s.data.contacts.len(), 2);
-        assert_eq!(s.contact("02 1").map(|c| c.name.as_str()), Some("Ada"));
-        assert_eq!(s.contact("+39 333 1").map(|c| c.numbers.len()), Some(2));
-        assert_eq!(s.contact("06 2").map(|c| c.name.as_str()), Some("Bea"));
+        assert_eq!(s.who("02 1").map(|c| c.name), Some("Ada"));
+        assert_eq!(s.who("+39 333 1").map(|c| c.numbers.len()), Some(2));
+        assert_eq!(s.who("06 2").map(|c| c.name), Some("Bea"));
     }
 
     #[test]
@@ -1491,9 +1559,9 @@ mod tests {
             contacts: Vec<OldContact>,
         }
         let mut s = Store::memory(Data::default());
-        s.save_contact("", "Ada", &[PhoneNumber::new("02 555 1", "work"), PhoneNumber::new("+39 333 1", "mobile")]);
-        s.add_contact("Bea", "+39 333 2");
-        s.toggle_favorite("+39 333 2");
+        save(&mut s, 0, "Ada", &[("02 555 1", "work"), ("+39 333 1", "mobile")]);
+        let bea = save(&mut s, 0, "Bea", &[("+39 333 2", "mobile")]).unwrap();
+        s.toggle_favorite(bea);
         let text = serde_json::to_string(&s.data).unwrap();
         let back: OldData = serde_json::from_str(&text).unwrap();
         let got: Vec<(&str, &str, bool)> = back.contacts.iter().map(|c| (c.name.as_str(), c.number.as_str(), c.favorite)).collect();
@@ -1592,7 +1660,7 @@ mod tests {
         assert!(same_number("0039 333 1234567", "333-1234567"));
         assert!(!same_number("3331234567", "3331234568"));
         let mut s = Store::memory(Data::default());
-        s.add_contact("Marco", "+39 333 1234567");
+        save(&mut s, 0, "Marco", &[("+39 333 1234567", "mobile")]);
         assert_eq!(s.contact_name("3331234567").as_deref(), Some("Marco"));
         let m = |n: &str, t: &str, ts, o| Message { number: n.into(), text: t.into(), ts, outgoing: o, read: false, ..Default::default() };
         assert!(s.add_message(m("3331234567", "Ciao", 10, false)));
@@ -1893,7 +1961,7 @@ mod tests {
         s.set_account_events(&other, &[("https://other.example/c/z.ics".into(), IcsEvent { date: "2026-12-02".into(), title: "Z".into(), ..Default::default() })]);
         s.queue(put("a", "1", "A", false));
         s.queue(Pending { cal: other.clone(), href: "https://other.example/c/z.ics".into(), op: "delete".into(), ..Default::default() });
-        assert_eq!(s.remove_account("a1"), Removed { cals: vec!["a1/c1".into()], back: vec![] });
+        assert_eq!(s.remove_account("a1"), Removed { cals: vec!["a1/c1".into()], ..Default::default() });
         assert_eq!(s.data.accounts.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a2"]);
         assert_eq!(s.data.account_cals.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), [other.as_str()]);
         assert_eq!(titles(&s), ["Mine", "Z"]);

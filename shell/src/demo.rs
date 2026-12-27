@@ -20,7 +20,7 @@ pub fn store() -> Store {
         if n == "Marco" {
             numbers.push(crate::store::PhoneNumber::new("+39 02 8765 4321", "work"));
         }
-        Contact { name: n.into(), numbers, favorite: n == "Marco" }
+        Contact { name: n.into(), numbers, favorite: n == "Marco", ..Default::default() }
     };
     let call = |num: &str, t, dir: &str, secs| CallLog { number: num.into(), ts: t, dir: dir.into(), secs };
     let m = |num: &str, t: &str, at, out, read| Message { number: num.into(), text: t.into(), ts: at, outgoing: out, read, ..Default::default() };

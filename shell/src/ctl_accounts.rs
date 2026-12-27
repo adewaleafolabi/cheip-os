@@ -454,7 +454,7 @@ fn remove(ui: &AppWindow, st: &Shared, id: &str) {
         return;
     }
     let gone = s.store.remove_account(id);
-    s.store.save();
+    s.store.save_all();
     let forgotten = accounts::set_pass(id, None);
     let back = back_text(&s.store.data, &gone.back);
     controller::push_calendar(ui, &s);

@@ -382,27 +382,27 @@ msgstr "Ferma"
 msgid "Snooze"
 msgstr "Posponi"
 
-#: shell/ui/data.slint:595 shell/src/ctl_comm.rs:1043
+#: shell/ui/data.slint:596 shell/src/ctl_comm.rs:1050
 msgid "Home"
 msgstr "Casa"
 
-#: shell/ui/data.slint:596 shell/src/ctl_comm.rs:1044
+#: shell/ui/data.slint:597 shell/src/ctl_comm.rs:1051
 msgid "Work"
 msgstr "Lavoro"
 
-#: shell/ui/data.slint:597 shell/src/ctl_comm.rs:1045
+#: shell/ui/data.slint:598 shell/src/ctl_comm.rs:1052
 msgid "Other"
 msgstr "Altro"
 
-#: shell/ui/data.slint:598 shell/src/ctl_comm.rs:1046
+#: shell/ui/data.slint:599 shell/src/ctl_comm.rs:1053
 msgid "Mobile"
 msgstr "Cellulare"
 
-#: shell/ui/data.slint:994 shell/ui/files.slint:142 apps/code/ui/app.slint:282
+#: shell/ui/data.slint:996 shell/ui/files.slint:142 apps/code/ui/app.slint:282
 msgid "Files"
 msgstr "File"
 
-#: shell/ui/data.slint:1156 shell/ui/settings.slint:471 shell/ui/webchrome.slint:277
+#: shell/ui/data.slint:1158 shell/ui/settings.slint:471 shell/ui/webchrome.slint:277
 msgid "Settings"
 msgstr "Impostazioni"
 
@@ -942,7 +942,7 @@ msgstr "Nomi, numeri e parole nei messaggi"
 msgid "Nothing matches "
 msgstr "Niente corrisponde a "
 
-#: shell/ui/messages.slint:243 apps/novagram/src/tg.rs:1888 shell/src/ctl_comm.rs:100
+#: shell/ui/messages.slint:243 apps/novagram/src/tg.rs:1888 shell/src/ctl_comm.rs:127
 msgid "Blocked"
 msgstr "Bloccato"
 
@@ -4566,79 +4566,75 @@ msgstr "Fotocamera fermata"
 msgid "Open a folder"
 msgstr "Apri una cartella"
 
-#: shell/src/ctl_comm.rs:99
+#: shell/src/ctl_comm.rs:126
 msgid "Missed"
 msgstr "Persa"
 
-#: shell/src/ctl_comm.rs:101
+#: shell/src/ctl_comm.rs:128
 msgid "Incoming"
 msgstr "In arrivo"
 
-#: shell/src/ctl_comm.rs:102
+#: shell/src/ctl_comm.rs:129
 msgid "Outgoing"
 msgstr "In uscita"
 
-#: shell/src/ctl_comm.rs:562
-msgid "Number moved from %1"
-msgstr "Numero spostato da %1"
-
-#: shell/src/ctl_comm.rs:569
+#: shell/src/ctl_comm.rs:576
 msgid "Import contacts"
 msgstr "Importa contatti"
 
-#: shell/src/ctl_comm.rs:583
+#: shell/src/ctl_comm.rs:590
 msgid "Saved in Documents: %1"
 msgstr "Salvato in Documenti: %1"
 
-#: shell/src/ctl_comm.rs:584 shell/src/ctl_mail.rs:679
+#: shell/src/ctl_comm.rs:591 shell/src/ctl_mail.rs:679
 msgid "Could not save the file"
 msgstr "Non sono riuscito a salvare il file"
 
-#: shell/src/ctl_comm.rs:742
+#: shell/src/ctl_comm.rs:749
 msgid "Modem not available, message not sent"
 msgstr "Modem non disponibile, messaggio non inviato"
 
-#: shell/src/ctl_comm.rs:764
+#: shell/src/ctl_comm.rs:771
 msgid "Sending failed"
 msgstr "Invio non riuscito"
 
-#: shell/src/ctl_comm.rs:864
+#: shell/src/ctl_comm.rs:871
 msgid "Message copied"
 msgstr "Messaggio copiato"
 
-#: shell/src/ctl_comm.rs:864
+#: shell/src/ctl_comm.rs:871
 msgid "Messages copied"
 msgstr "Messaggi copiati"
 
-#: shell/src/ctl_comm.rs:1035 shell/src/ctl_comm.rs:1058
+#: shell/src/ctl_comm.rs:1042 shell/src/ctl_comm.rs:1065
 msgid "No contacts in this file"
 msgstr "Nessun contatto in questo file"
 
-#: shell/src/ctl_comm.rs:1037
+#: shell/src/ctl_comm.rs:1044
 msgid "Contacts in this file: %1"
 msgstr "Contatti in questo file: %1"
 
-#: shell/src/ctl_comm.rs:1067
+#: shell/src/ctl_comm.rs:1074
 msgid "Contacts added: %1"
 msgstr "Contatti aggiunti: %1"
 
-#: shell/src/ctl_comm.rs:1069
+#: shell/src/ctl_comm.rs:1076
 msgid "Contacts added: %1, already there: %2"
 msgstr "Contatti aggiunti: %1, già presenti: %2"
 
-#: shell/src/ctl_comm.rs:578
+#: shell/src/ctl_comm.rs:585
 msgid "No contacts to export"
 msgstr "Nessun contatto da esportare"
 
-#: shell/src/ctl_comm.rs:611
+#: shell/src/ctl_comm.rs:618
 msgid "Number blocked"
 msgstr "Numero bloccato"
 
-#: shell/src/ctl_comm.rs:613
+#: shell/src/ctl_comm.rs:620
 msgid "Number unblocked"
 msgstr "Numero sbloccato"
 
-#: shell/src/ctl_comm.rs:884
+#: shell/src/ctl_comm.rs:891
 msgid "SIM unlocked"
 msgstr "SIM sbloccata"
 
@@ -5370,11 +5366,11 @@ msgstr "Nessuna connessione al servizio meteo. Mostro l'ultima previsione"
 msgid "No GPS signal yet. Try outside or near a window, then tap again"
 msgstr "Ancora nessun segnale GPS. Prova all'aperto o vicino a una finestra, poi tocca di nuovo"
 
-#: shell/src/lib.rs:144
+#: shell/src/lib.rs:145
 msgid "Sesto Calende"
 msgstr "Sesto Calende"
 
-#: shell/src/lib.rs:145
+#: shell/src/lib.rs:146
 msgid "Mostly sunny"
 msgstr "Per lo più soleggiato"
 

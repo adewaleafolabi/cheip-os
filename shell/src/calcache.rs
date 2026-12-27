@@ -72,12 +72,15 @@ fn load_in(dir: &Path, cal: &str) -> Option<Vec<Item>> {
     serde_json::from_slice(&fs::read(file(dir, cal)).ok()?).ok()
 }
 
-/// As the store's own file: complete or not at all, and on the card
-/// before it takes the old one's place. Readable by the user only
 fn save_in(dir: &Path, cal: &str, items: &[Item]) -> bool {
-    let path = file(dir, cal);
+    serde_json::to_vec(items).is_ok_and(|text| write(&file(dir, cal), &text))
+}
+
+/// A .json file as the store's own: complete or not at all, and on the card
+/// before it takes the old one's place. Readable by the user only
+pub(crate) fn write(path: &Path, text: &[u8]) -> bool {
+    let Some(dir) = path.parent() else { return false };
     let tmp = path.with_extension("json.tmp");
-    let Ok(text) = serde_json::to_vec(items) else { return false };
     let _ = fs::create_dir_all(dir);
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -87,10 +90,10 @@ fn save_in(dir: &Path, cal: &str, items: &[Item]) -> bool {
         o.mode(0o600);
     }
     let written = o.open(&tmp).and_then(|mut f| {
-        f.write_all(&text)?;
+        f.write_all(text)?;
         f.sync_all()
     });
-    if written.is_err() || fs::rename(&tmp, &path).is_err() {
+    if written.is_err() || fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(&tmp);
         return false;
     }

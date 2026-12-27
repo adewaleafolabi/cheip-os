@@ -115,10 +115,10 @@ component MenuRow inherits Rectangle {
 
 export component PhoneApp inherits Rectangle {
     background: Theme.surface;
-    // the contact form: open, the number of the contact edited ("" new), its
+    // the contact form: open, the id of the contact edited (0 new), its
     // starting name (the numbers are Phone.form-nums)
     property <bool> adding: false;
-    property <string> form-old;
+    property <int> form-id;
     property <string> form-name;
     property <bool> picking: false;
     // the contact detail sheet
@@ -139,17 +139,17 @@ export component PhoneApp inherits Rectangle {
 
     function open-sheet(c: ContactRow, known: bool) {
         // a saved contact: all its numbers, on the one that was tapped
-        let found = Phone.lookup(c.number);
-        root.sheet-known = known && found.name != "";
+        let found = Phone.lookup(c.id, c.number);
+        root.sheet-known = known && found.id != 0;
         root.sheet = root.sheet-known ? found : c;
         root.sheet-blocked = Phone.is-blocked(c.number);
         root.confirm-delete = false;
         root.sheet-open = true;
     }
-    function open-form(old: string, name: string, number: string) {
-        root.form-old = old;
+    function open-form(id: int, name: string, number: string) {
+        root.form-id = id;
         root.form-name = name;
-        Phone.form-start(old, number);
+        Phone.form-start(id, number);
         root.picking = false;
         root.sheet-open = false;
         root.adding = true;
@@ -354,7 +354,7 @@ export component PhoneApp inherits Rectangle {
         Fab {
             x: parent.width - self.width - 20px; y: parent.height - self.height - 16px;
             icon: Icons.plus; label: @tr("Contact");
-            clicked => { root.open-form("", "", ""); }
+            clicked => { root.open-form(0, "", ""); }
         }
     }
 
@@ -403,10 +403,10 @@ export component PhoneApp inherits Rectangle {
             SheetAction { icon: Icons.message; label: @tr("Message"); clicked => { root.sheet-open = false; Phone.message(root.sheet.number); } }
             if root.sheet-known: SheetAction {
                 icon: root.sheet.favorite ? Icons.star-f : Icons.star; label: @tr("Favorite"); on: root.sheet.favorite;
-                clicked => { Phone.toggle-favorite(root.sheet.number); root.sheet.favorite = !root.sheet.favorite; }
+                clicked => { Phone.toggle-favorite(root.sheet.id); root.sheet.favorite = !root.sheet.favorite; }
             }
-            if root.sheet-known: SheetAction { icon: Icons.edit; label: @tr("Edit"); clicked => { root.open-form(root.sheet.number, root.sheet.name, root.sheet.number); } }
-            if !root.sheet-known: SheetAction { icon: Icons.user; label: @tr("Add contact"); clicked => { root.open-form("", "", root.sheet.number); } }
+            if root.sheet-known: SheetAction { icon: Icons.edit; label: @tr("Edit"); clicked => { root.open-form(root.sheet.id, root.sheet.name, root.sheet.number); } }
+            if !root.sheet-known: SheetAction { icon: Icons.user; label: @tr("Add contact"); clicked => { root.open-form(0, "", root.sheet.number); } }
             SheetAction {
                 icon: Icons.block; label: root.sheet-blocked ? @tr("Unblock") : @tr("Block"); on: root.sheet-blocked;
                 clicked => { root.sheet-blocked = !root.sheet-blocked; Phone.set-blocked(root.sheet.number, root.sheet-blocked); }
@@ -459,7 +459,7 @@ export component PhoneApp inherits Rectangle {
             Rectangle {
                 border-radius: 26px; background: yta.pressed ? Theme.error.darker(0.1) : Theme.error;
                 Text { width: parent.width - 16px; horizontal-alignment: center; overflow: elide; text: @tr("Delete ") + root.sheet.name; color: Theme.on-error; font-family: Theme.body; font-size: 14px; font-weight: 600; }
-                yta := TouchArea { clicked => { Phone.remove-contact(root.sheet.number); root.sheet-open = false; root.confirm-delete = false; } }
+                yta := TouchArea { clicked => { Phone.remove-contact(root.sheet.id); root.sheet-open = false; root.confirm-delete = false; } }
             }
         }
     }
@@ -489,14 +489,14 @@ export component PhoneApp inherits Rectangle {
         RoundButton { x: 8px; y: 32px; icon: Icons.close; tint: Theme.on-surface; clicked => { root.adding = false; } }
         Text {
             x: 60px; y: 32px; height: 44px; width: form.width - 60px - save.width - 24px; vertical-alignment: center; overflow: elide;
-            text: root.form-old == "" ? @tr("New contact") : @tr("Edit contact");
+            text: root.form-id == 0 ? @tr("New contact") : @tr("Edit contact");
             color: Theme.on-surface; font-family: Theme.display; font-size: 22px; font-weight: 500;
         }
         save := PillButton {
             x: form.width - self.width - 16px; y: 34px; label: @tr("Save"); solid: true;
             clicked => {
                 // false: no name or no number yet, the form stays
-                if (Phone.save-contact(root.form-old, name.text)) {
+                if (Phone.save-contact(root.form-id, name.text)) {
                     root.adding = false;
                 }
             }

@@ -33,7 +33,8 @@ export struct CallRow { name: string, number: string, when: string, dir: string,
 export struct NumberRow { number: string, label: string }
 // number / label: the number a tap uses (the first, or the one that matched);
 // numbers: all of the contact's numbers
-export struct ContactRow { name: string, number: string, label: string, numbers: [NumberRow], initial: string, favorite: bool, section: string, first: bool, last: bool }
+// id: the saved contact (0: none); two can have the same number
+export struct ContactRow { id: int, name: string, number: string, label: string, numbers: [NumberRow], initial: string, favorite: bool, section: string, first: bool, last: bool }
 // selected: ticked in multi-select
 export struct ThreadRow { number: string, name: string, last: string, when: string, unread: int, initial: string, selected: bool }
 // day: a day separator above this bubble ("" none); state: delivery line under
@@ -630,19 +631,20 @@ export global Phone {
     callback add-contact(string, string);
     // the contact form's numbers, kept in Rust while it is open
     in property <[NumberRow]> form-nums;
-    // the form opens: number of the contact edited ("" new), number to start with
-    callback form-start(string, string);
+    // the form opens: id of the contact edited (0 new), number to start with
+    callback form-start(int, string);
     callback form-add();
     // row, label, number
     callback form-set(int, string, string);
     callback form-remove(int);
-    // old number ("" for a new contact), name; the numbers are form-nums.
+    // id (0 for a new contact), name; the numbers are form-nums.
     // false: nothing saved (no name or no number)
-    callback save-contact(string, string) -> bool;
-    // the saved contact that has this number, with all its numbers (empty name: none)
-    callback lookup(string) -> ContactRow;
-    callback remove-contact(string);
-    callback toggle-favorite(string);
+    callback save-contact(int, string) -> bool;
+    // the saved contact with this id, or (0) one that has this number, with
+    // all its numbers (id 0: none)
+    callback lookup(int, string) -> ContactRow;
+    callback remove-contact(int);
+    callback toggle-favorite(int);
     // blocked numbers: calls rejected, texts hidden
     pure callback is-blocked(string) -> bool;
     callback set-blocked(string, bool);

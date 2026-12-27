@@ -2,7 +2,8 @@
 
 use crate::controller::{initial, model, push_apps, push_notifs, when, CallState, Shared, State};
 use crate::modem;
-use crate::store::Message;
+use crate::store::{same_number, Contact, Message, Person, Store};
+use crate::vcard::{Edit, Wanted};
 use crate::with;
 use crate::*;
 use chrono::{Local, Timelike};
@@ -16,24 +17,25 @@ fn name_or_number(st: &State, number: &str) -> String {
     st.store.contact_name(number).unwrap_or_else(|| number.to_string())
 }
 
-fn number_rows(c: &crate::store::Contact) -> Vec<NumberRow> {
+fn number_rows(c: &Person) -> Vec<NumberRow> {
     c.numbers.iter().map(|n| NumberRow { number: n.number.clone().into(), label: n.label.clone().into() }).collect()
 }
 
 /// The row of a contact, on its first number
-pub fn contact_row(c: &crate::store::Contact) -> ContactRow {
+pub fn contact_row(c: &Person) -> ContactRow {
     contact_row_on(c, 0)
 }
 
 /// The row of a contact on its `i`th number: what a tap calls or writes to
-fn contact_row_on(c: &crate::store::Contact, i: usize) -> ContactRow {
+fn contact_row_on(c: &Person, i: usize) -> ContactRow {
     let n = c.numbers.get(i).or(c.numbers.first());
     ContactRow {
-        name: c.name.clone().into(),
+        id: c.id as i32,
+        name: c.name.into(),
         number: n.map(|n| n.number.clone()).unwrap_or_default().into(),
         label: n.map(|n| n.label.clone()).unwrap_or_default().into(),
         numbers: model(number_rows(c)),
-        initial: initial(&c.name),
+        initial: initial(c.name),
         favorite: c.favorite,
         section: "".into(),
         first: false,
@@ -46,9 +48,34 @@ fn digits(s: &str) -> String {
 }
 
 /// The country code goes in front, unless the number already has one
-fn with_prefix(ui: &AppWindow, number: &str) -> String {
+fn with_prefix(prefix: &str, number: &str) -> String {
     let n: String = number.chars().filter(|c| !c.is_whitespace()).collect();
-    if n.is_empty() || n.starts_with('+') || n.starts_with("00") { n } else { format!("{}{}", ui.global::<Phone>().get_prefix(), n) }
+    if n.is_empty() || n.starts_with('+') || n.starts_with("00") { n } else { format!("{prefix}{n}") }
+}
+
+/// The row of a saved contact on this number: the one with this id, or (0:
+/// a call, a message) one that has the number. An empty row when it is not
+/// there
+fn lookup(s: &Store, id: i32, number: &str) -> ContactRow {
+    let c = if id == 0 { s.who(number) } else { s.person(id.into()) };
+    c.map(|c| {
+        let i = c.numbers.iter().position(|n| same_number(&n.number, number)).unwrap_or(0);
+        contact_row_on(&c, i)
+    })
+    .unwrap_or_default()
+}
+
+/// Saves the contact form (`id` 0: a new contact). False: nothing saved
+fn save_form(s: &mut Store, id: i32, name: &str, rows: &[NumberRow], prefix: &str) -> bool {
+    // the form does not say which number a row was: the text tells
+    let had = s.person(id.into()).map(|c| c.numbers.to_vec()).unwrap_or_default();
+    let numbers = rows.iter().map(|r| {
+        let number = with_prefix(prefix, &r.number);
+        let from = had.iter().position(|n| same_number(&n.number, &number));
+        Wanted { number, label: r.label.to_string(), from }
+    });
+    let want = Edit { name: name.into(), numbers: numbers.collect() };
+    s.save_person(id.into(), "", want).is_some()
 }
 
 /// The numbers being typed in the contact form
@@ -68,9 +95,9 @@ fn group<T>(rows: &mut [T], key: impl Fn(&T) -> String, mut set: impl FnMut(&mut
 
 /// Favorites first, then A to Z with a letter header per group
 pub fn contact_rows(st: &State) -> Vec<ContactRow> {
-    let mut list: Vec<&crate::store::Contact> = st.store.data.contacts.iter().collect();
+    let mut list: Vec<Person> = st.store.people().collect();
     list.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    let mut rows: Vec<(bool, ContactRow)> = list.into_iter().map(|c| (c.favorite, contact_row(c))).collect();
+    let mut rows: Vec<(bool, ContactRow)> = list.into_iter().map(|c| (c.favorite, contact_row(&c))).collect();
     group(
         &mut rows,
         |(fav, r)| if *fav { "Favorites".to_string() } else { initial(&r.name).to_string() },
@@ -132,12 +159,10 @@ pub fn dial_matches(st: &State, dial: &str) -> Vec<ContactRow> {
     // the row is on the number that matched (the first one for a name match)
     let mut v: Vec<ContactRow> = st
         .store
-        .data
-        .contacts
-        .iter()
+        .people()
         .filter_map(|c| match c.numbers.iter().position(|n| digits(&n.number).contains(&typed)) {
-            Some(i) => Some(contact_row_on(c, i)),
-            None if t9(&c.name).split(' ').any(|w| w.starts_with(&typed)) => Some(contact_row(c)),
+            Some(i) => Some(contact_row_on(&c, i)),
+            None if t9(c.name).split(' ').any(|w| w.starts_with(&typed)) => Some(contact_row(&c)),
             None => None,
         })
         .collect();
@@ -486,35 +511,28 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
     p.on_add_contact(with!(ui, st, |ui, s, name, number| {
-        let full = with_prefix(&ui, &number);
+        let full = with_prefix(&ui.global::<Phone>().get_prefix(), &number);
         if full.is_empty() {
             return;
         }
-        s.store.add_contact(name.trim(), &full);
+        let numbers = vec![Wanted { number: full, label: "mobile".into(), from: None }];
+        s.store.save_person(0, "", Edit { name: name.to_string(), numbers });
         s.store.save();
         push_phone(&ui, &s);
         push_threads(&ui, &s);
     }));
-    // The contact that has this number, with all its numbers (an empty row
-    // when there is none)
     {
         let st = st.clone();
-        p.on_lookup(move |number| {
+        p.on_lookup(move |id, number| {
             let Ok(s) = st.try_borrow() else { return ContactRow::default() };
-            s.store
-                .contact(&number)
-                .map(|c| {
-                    let i = c.numbers.iter().position(|n| crate::store::same_number(&n.number, &number)).unwrap_or(0);
-                    contact_row_on(c, i)
-                })
-                .unwrap_or_default()
+            lookup(&s.store, id, &number)
         });
     }
     // The form opens: the numbers of the contact being edited, or one row
     // (empty, or the number it was opened from)
-    p.on_form_start(with!(ui, st, |ui, s, old, number| {
-        let rows = match s.store.contact(&old).filter(|_| !old.is_empty()) {
-            Some(c) => number_rows(c),
+    p.on_form_start(with!(ui, st, |ui, s, id, number| {
+        let rows = match s.store.person(id.into()) {
+            Some(c) => number_rows(&c),
             None => vec![NumberRow { number: number.clone(), label: "mobile".into() }],
         };
         set_form(&ui, rows);
@@ -540,28 +558,17 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
     }));
     let (w, shared) = (ui.as_weak(), st.clone());
-    p.on_save_contact(move |old, name| {
+    p.on_save_contact(move |id, name| {
         let Some(ui) = w.upgrade() else { return false };
         let Ok(mut s) = shared.try_borrow_mut() else { return false };
-        let numbers: Vec<crate::store::PhoneNumber> = ui
-            .global::<Phone>()
-            .get_form_nums()
-            .iter()
-            .map(|r| crate::store::PhoneNumber::new(&with_prefix(&ui, &r.number), &r.label))
-            .filter(|n| !n.number.is_empty())
-            .collect();
-        if name.trim().is_empty() || numbers.is_empty() {
+        let phone = ui.global::<Phone>();
+        let rows: Vec<NumberRow> = phone.get_form_nums().iter().collect();
+        if !save_form(&mut s.store, id, &name, &rows, &phone.get_prefix()) {
             return false;
         }
-        let gone = s.store.save_contact(&old, name.trim(), &numbers);
         s.store.save();
         push_phone(&ui, &s);
         push_threads(&ui, &s);
-        // a contact whose only number moved here is gone: say so
-        if !gone.is_empty() {
-            let msg = crate::i18n::tr("Number moved from %1").replace("%1", &gone.join(", "));
-            crate::controller::toast(&ui, &msg);
-        }
         true
     });
     p.on_import_contacts(move || {
@@ -573,7 +580,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     });
     p.on_export_contacts(with!(ui, st, |ui, s| {
-        let list = s.store.data.contacts.clone();
+        let list: Vec<Contact> = s.store.people().map(|c| Contact::new(c.name, c.numbers.to_vec())).collect();
         if list.is_empty() {
             crate::controller::toast(&ui, "No contacts to export");
             return;
@@ -586,15 +593,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::controller::toast_any(&msg);
         });
     }));
-    p.on_remove_contact(with!(ui, st, |ui, s, number| {
-        s.store.remove_contact(&number);
+    p.on_remove_contact(with!(ui, st, |ui, s, id| {
+        s.store.remove_person(id.into());
         s.store.save();
         push_phone(&ui, &s);
         push_threads(&ui, &s);
     }));
-    p.on_toggle_favorite(with!(ui, st, |ui, s, number| {
-        s.store.toggle_favorite(&number);
-        s.store.save();
+    p.on_toggle_favorite(with!(ui, st, |ui, s, id| {
+        s.store.toggle_favorite(id.into());
+        s.store.save_all();
         push_phone(&ui, &s);
     }));
     let st2 = st.clone();
@@ -707,11 +714,11 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         // one row per number: a contact with a mobile and a work number can
         // be written to on either
         let mut v: Vec<ContactRow> = Vec::new();
-        for c in &s.store.data.contacts {
+        for c in s.store.people() {
             let by_name = q.is_empty() || c.name.to_lowercase().contains(&q);
             for (i, n) in c.numbers.iter().enumerate() {
                 if by_name || (!typed.is_empty() && digits(&n.number).contains(&typed)) {
-                    v.push(contact_row_on(c, i));
+                    v.push(contact_row_on(&c, i));
                 }
             }
         }
@@ -1030,7 +1037,7 @@ pub fn import_vcf_bytes(b: Vec<u8>) {
 
 /// What a .vcf holds, to read before adding it: how many contacts, then
 /// each name with its numbers
-pub fn vcf_summary(list: &[crate::store::Contact]) -> String {
+pub fn vcf_summary(list: &[Contact]) -> String {
     if list.is_empty() {
         return crate::i18n::tr("No contacts in this file");
     }
@@ -1052,7 +1059,7 @@ pub fn vcf_summary(list: &[crate::store::Contact]) -> String {
 }
 
 /// Adds contacts already read from a .vcf; on the interface thread
-pub fn import_contacts(list: Vec<crate::store::Contact>) {
+pub fn import_contacts(list: Vec<Contact>) {
     let (Some(ui), Some(shared)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
     if list.is_empty() {
         crate::controller::toast(&ui, "No contacts in this file");
@@ -1081,7 +1088,7 @@ pub fn vcf_text(b: Vec<u8>) -> String {
 
 /// Writes every contact to Documents/Contacts.vcf ("Contacts (1).vcf" when
 /// there is one already) and gives the file name
-fn save_vcf(list: &[crate::store::Contact]) -> Option<String> {
+fn save_vcf(list: &[Contact]) -> Option<String> {
     let dir = crate::files::home().join("Documents");
     std::fs::create_dir_all(&dir).ok()?;
     let mut path = dir.join("Contacts.vcf");
@@ -1092,4 +1099,63 @@ fn save_vcf(list: &[crate::store::Contact]) -> Option<String> {
     }
     std::fs::write(&path, crate::vcard::write(list)).ok()?;
     Some(path.file_name()?.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Data;
+
+    fn rows(numbers: &[&str]) -> Vec<NumberRow> {
+        numbers.iter().map(|n| NumberRow { number: (*n).into(), label: "mobile".into() }).collect()
+    }
+
+    /// Ada and Zoe share a number; Zoe is starred, so the number is hers.
+    /// Their ids
+    fn shared() -> (Store, i32, i32) {
+        let mut s = Store::memory(Data::default());
+        assert!(save_form(&mut s, 0, "Ada", &rows(&["+1 555 1", "+1 555 2"]), "+39"));
+        assert!(save_form(&mut s, 0, "Zoe", &rows(&["+1 555 1"]), "+39"));
+        let id = |s: &Store, name: &str| s.people().find(|p| p.name == name).unwrap().id as i32;
+        let (ada, zoe) = (id(&s, "Ada"), id(&s, "Zoe"));
+        s.toggle_favorite(zoe.into());
+        (s, ada, zoe)
+    }
+
+    fn names(s: &Store) -> Vec<&str> {
+        s.people().map(|p| p.name).collect()
+    }
+
+    #[test]
+    fn a_shared_number_opens_the_contact_that_was_tapped() {
+        let (s, ada, zoe) = shared();
+        assert_eq!(lookup(&s, ada, "+1 555 1").name, "Ada");
+        assert_eq!((lookup(&s, ada, "+1 555 2").number.as_str(), lookup(&s, zoe, "+1 555 1").id), ("+15552", zoe));
+        // only a number is known: a call
+        assert_eq!(lookup(&s, 0, "+15551").id, zoe);
+        assert_eq!((lookup(&s, 0, "7").id, lookup(&s, 99, "+1 555 1").id), (0, 0));
+    }
+
+    #[test]
+    fn star_then_delete() {
+        let (mut s, ada, zoe) = shared();
+        let sheet = lookup(&s, zoe, "+1 555 1");
+        s.toggle_favorite(sheet.id.into());
+        // the number is Ada's now, the sheet still Zoe's
+        assert_eq!((lookup(&s, 0, "+1 555 1").id, lookup(&s, sheet.id, &sheet.number).id), (ada, zoe));
+        s.remove_person(sheet.id.into());
+        assert_eq!(names(&s), ["Ada"]);
+    }
+
+    #[test]
+    fn star_then_edit() {
+        let (mut s, ada, zoe) = shared();
+        let sheet = lookup(&s, zoe, "+1 555 1");
+        s.toggle_favorite(sheet.id.into());
+        let id = lookup(&s, sheet.id, &sheet.number).id;
+        assert!(save_form(&mut s, id, "Zoe B.", &rows(&["+1 555 1", "3"]), "+39"));
+        assert_eq!(names(&s), ["Ada", "Zoe B."]);
+        assert_eq!((s.person(zoe.into()).unwrap().numbers[1].number.as_str(), s.person(ada.into()).unwrap().numbers.len()), ("+393", 2));
+        assert!(!save_form(&mut s, zoe, " ", &rows(&["1"]), "+39") && !save_form(&mut s, zoe, "Zoe", &rows(&[" "]), "+39"));
+    }
 }
