@@ -1123,3 +1123,35 @@ fn changes_without_an_end_are_no_proof() {
     s.take_cards("a1/b1", &out);
     assert_eq!((id(&s, "Ada L."), &s.cards.contacts[0].href, s.cards.contacts.len()), (a, &theirs, 1));
 }
+
+#[test]
+fn a_number_written_in_another_way() {
+    let mut s = with_book();
+    let a = s.save_person(0, "a1/b1", edit("Ada", &[("5 6", None), ("7 8", None)])).unwrap();
+    let q = seq(&s);
+    s.card_sent(q);
+    s.save_person(a, "", edit("Ada L.", &[("5 6", Some(0)), ("7-8", Some(1)), ("9", None)]));
+    let c = &s.data.card_changes[0];
+    // the first stays as the server writes it, the second the person changed
+    assert_eq!(c.edit_for(&shown("Ada", &["56", "78"])), Some(edit("Ada L.", &[("56", Some(0)), ("7-8", Some(1)), ("9", None)])));
+    // not another name, kind, number, or order
+    for x in [shown("Ada K.", &["56", "78"]), shown("Ada", &["56"]), shown("Ada", &["78", "56"]), shown("Ada", &["56", "79"])] {
+        assert_eq!(c.edit_for(&x), None);
+    }
+    // only what stands between the digits is writing
+    let one = |n: &str| Shown { name: "Ada".into(), numbers: vec![PhoneNumber::new(n, "mobile")] };
+    assert!(alike(&one("+39 (333) 12-34.56/7"), &one("+393331234567")));
+    for (a, b) in [("+39 333 1234567", "333 1234567"), ("0039333123456", "+39333123456"), ("*21#", "#21#"), ("*21#", "21"), ("12,3", "123")] {
+        assert!(!alike(&one(a), &one(b)), "{a} {b}");
+    }
+    let mut x = shown("Ada", &["56", "78"]);
+    x.numbers[0].label = "work".into();
+    assert_eq!(c.edit_for(&x), None);
+
+    // what the change was made on is not ours: written in another way,
+    // somebody did that
+    let mut s = with_book();
+    s.take_cards("a1/b1", &fetched(vec![card("x", "Ada", &["5 6"])]));
+    s.remove_person(id(&s, "Ada"));
+    assert_eq!(s.data.card_changes[0].edit_for(&shown("Ada", &["56"])), None);
+}

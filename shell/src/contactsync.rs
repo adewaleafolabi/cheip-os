@@ -12,15 +12,19 @@
 //! that. So there must never be two of these running for one account at the
 //! same time: the caller sees to it.
 //!
+//! A limit: a server that keeps a new contact under another address and
+//! another UID, and gives no etag, leaves it once there and once on the phone.
+//!
 //! Runs in the background. The store lives on the interface thread, so
 //! every look at it goes through `Desk::with`, never held during network
 //! work. No interface code here.
 
 use crate::caldav::{self, Known, RemoteCal, SyncIn, SyncOut};
 use crate::calsync::{self, error_text, server_url, Allowed, Desk, End, Outcome, Pause, Upload, MISSING};
+use crate::cards::alike;
 use crate::dav::{join, DavError, Http};
 use crate::i18n::{tr, trf};
-use crate::store::{CardChange, Sent, Store};
+use crate::store::{CardChange, Store};
 use crate::vcard::{self, Shown};
 use chrono::NaiveDate;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -41,9 +45,15 @@ struct Job {
 }
 
 enum Start {
-    /// a new contact that may be on the server already: find out first
+    /// a new contact that may be on the server already: search the book
     Look(String),
+    /// the search did not get to the end: only its own address is looked at
+    Find(Box<Job>),
     Send(Box<Job>),
+    /// the server said that it has it, and a whole search did not find it
+    Lost,
+    /// the phone could not note it down
+    Full,
 }
 
 /// How one try went
@@ -52,7 +62,7 @@ enum Step {
     End,
     /// The card changed between two requests: once more from the start
     Again,
-    /// The new contact is there, in an older version: it goes on as an edit
+    /// The new contact is there: what is left of the change is an edit
     Edit,
     /// It did not work this time, the change waits
     Keep(DavError),
@@ -72,7 +82,7 @@ struct Run<'a, D: Desk> {
     account: &'a str,
     /// when it began (Unix seconds)
     at: i64,
-    toasts: Vec<String>,
+    toasts: &'a mut Vec<String>,
     /// books with changes sent: to read in any case
     touched: BTreeSet<String>,
     /// books read before a new contact is sent again, and whether to the end
@@ -97,10 +107,11 @@ struct Run<'a, D: Desk> {
 /// Writes `Account::card_error` and `card_sync`. A panic is an error of this
 /// account, and the others go on
 pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -> Outcome {
-    // nothing is shared with the part that stopped: the store changes in
-    // whole steps, on another thread
-    let run = std::panic::AssertUnwindSafe(|| run_account(http, desk, account, at));
-    std::panic::catch_unwind(run).unwrap_or_else(|_| {
+    // only the messages are shared with the part that stopped, each of a step
+    // that is done: the store changes in whole steps, on another thread
+    let mut toasts = Vec::new();
+    let run = std::panic::AssertUnwindSafe(|| run_account(http, desk, account, at, &mut toasts));
+    let out = std::panic::catch_unwind(run).unwrap_or_else(|_| {
         let (id, text) = (account.to_string(), tr("Something in this account could not be read"));
         let e = text.clone();
         desk.with(move |s| {
@@ -111,11 +122,13 @@ pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -
         });
         desk.show();
         Outcome { error: Some(text), next: Pause::Failed, ..Default::default() }
-    })
+    });
+    Outcome { toasts, ..out }
 }
 
-fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -> Outcome {
-    let mut r = Run { http: Allowed(http, desk), desk, account, at, toasts: Vec::new(), touched: BTreeSet::new(), looked: BTreeMap::new(), partial: false, short: false, first: None, broken: false, lost: false, news: false, refused: false };
+/// `toasts` gets what the person has to know, `Outcome::toasts` stays empty
+fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64, toasts: &mut Vec<String>) -> Outcome {
+    let mut r = Run { http: Allowed(http, desk), desk, account, at, toasts, touched: BTreeSet::new(), looked: BTreeMap::new(), partial: false, short: false, first: None, broken: false, lost: false, news: false, refused: false };
     let error = match r.all() {
         Ok(()) => r.first,
         Err(End::Stop(e)) => Some(e),
@@ -123,7 +136,7 @@ fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -> Ou
             if r.news {
                 desk.show();
             }
-            return Outcome { toasts: r.toasts, ..Default::default() };
+            return Outcome::default();
         }
     };
     let (e, partial, id) = (error.clone(), r.partial, account.to_string());
@@ -153,7 +166,7 @@ fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -> Ou
         None if waits == Some(true) || partial || r.short => Pause::Short,
         None => Pause::None,
     };
-    Outcome { toasts: r.toasts, error, next, ..Default::default() }
+    Outcome { error, next, ..Default::default() }
 }
 
 /// Only what the phone keeps of a card, when that reads the same: the store
@@ -245,13 +258,10 @@ fn keep_waiting(s: &mut Store, account: &str, list: &[RemoteCal], at: i64) -> Ve
     out
 }
 
-/// Both files. False: the phone is full
-fn save(s: &Store) -> bool {
-    let ok = s.save_cards();
-    if ok {
-        s.save();
-    }
-    ok
+/// What a download can change in data.json, but for the last id given: that
+/// is in cards.json too
+fn in_data(s: &Store) -> (usize, Vec<CardChange>) {
+    (s.data.contacts.len(), s.data.card_changes.clone())
 }
 
 impl<D: Desk> Run<'_, D> {
@@ -265,7 +275,7 @@ impl<D: Desk> Run<'_, D> {
 
     /// A step that changes contacts: saved, and what it says is told
     fn settle(&mut self, f: impl FnOnce(&mut Store) -> Vec<String> + Send + 'static) -> Result<Step, End> {
-        let (told, saved) = self.with(move |s| (f(s), save(s)))?;
+        let (told, saved) = self.with(move |s| (f(s), s.save_all()))?;
         self.toasts.extend(told);
         self.news = true;
         if saved { Ok(Step::End) } else { Err(full()) }
@@ -356,7 +366,7 @@ impl<D: Desk> Run<'_, D> {
             s.set_books(&id, &list);
             let new = was != (s.data.books.clone(), s.data.card_changes.len());
             let held = s.data.books.iter().any(|b| b.account == id && b.missing_since != 0);
-            (told, held, new, !(new || found) || save(s))
+            (told, held, new, !(new || found) || s.save_all())
         })?;
         self.toasts.extend(told);
         self.partial |= held;
@@ -395,6 +405,15 @@ impl<D: Desk> Run<'_, D> {
                     self.looked.insert(book, whole);
                     continue;
                 }
+                Some(Start::Full) => return Err(full()),
+                Some(Start::Lost) => return self.settle(move |s| give_up(s, seq, Why::Refused, None).into_iter().collect()).map(|_| ()),
+                Some(Start::Find(job)) => {
+                    match self.find_new(&job, None)? {
+                        Step::Edit => continue,
+                        Step::Keep(e) => return self.trouble(e),
+                        _ => return Ok(()),
+                    }
+                }
                 Some(Start::Send(job)) => *job,
             };
             let step = if job.c.is_new { self.send_new(&job)? } else { self.send_known(&job, second)? };
@@ -413,18 +432,30 @@ impl<D: Desk> Run<'_, D> {
     ///
     /// A new contact that went out before can be on the server under an
     /// address of the server's own, where a second one would be put next to
-    /// it: a download finds it
+    /// it: a download finds it. It is not sent again before one that got to
+    /// the end did not, and never when the server said that it has it: each
+    /// try could leave one more there
     fn start(&self, seq: i64) -> Result<Option<Start>, End> {
-        let looked: Vec<String> = self.looked.keys().cloned().collect();
+        let looked = self.looked.clone();
         self.with(move |s| {
             let c = change(s, seq)?;
             let book = s.data.books.iter().find(|b| b.id == c.book)?.href.clone();
             let earlier = !c.sent.is_empty();
-            if c.is_new && earlier && !looked.contains(&c.book) {
+            let whole = looked.get(&c.book).copied();
+            let doubt = c.is_new && earlier && whole != Some(true);
+            if doubt && whole.is_none() {
                 return Some(Start::Look(c.book.clone()));
             }
+            if doubt {
+                return Some(Start::Find(Box::new(Job { c: c.clone(), book, earlier })));
+            }
+            if c.is_new && c.answered {
+                return Some(Start::Lost);
+            }
             s.card_sent(seq);
-            s.save();
+            if !s.save() {
+                return Some(Start::Full);
+            }
             Some(Start::Send(Box::new(Job { c: change(s, seq)?.clone(), book, earlier })))
         })
     }
@@ -446,30 +477,56 @@ impl<D: Desk> Run<'_, D> {
     }
 
     /// The server has `got` now
-    fn done(&mut self, job: &Job, etag: String, got: Shown, copy: Option<Copy>) -> Result<Step, End> {
-        let c = job.c.clone();
+    fn done(&mut self, job: &Job, etag: String, got: Shown) -> Result<Step, End> {
+        let seq = job.c.seq;
         self.settle(move |s| {
-            s.card_done(c.seq, &etag, &got);
-            if let Some(copy) = copy {
-                take_copy(s, &c, copy);
-            }
+            s.card_done(seq, &etag, &got);
             Vec::new()
         })
     }
 
-    /// A PUT went through. Without an etag in the answer the server may have
-    /// changed the card as well: read it again
-    fn put_done(&mut self, job: &Job, mut etag: String, got: Shown) -> Result<Step, End> {
-        let mut copy = None;
-        if etag.is_empty() {
-            if let Ok(Some((now, raw))) = caldav::read_card(&self.http, &job.book, &job.c.href) {
-                if let Some((_, shown)) = vcard::read(&raw) {
-                    copy = (shown != got).then(|| (now.clone(), slim(&raw)));
-                    etag = now;
-                }
-            }
+    /// A PUT of `got` went through. Without an etag in the answer the server
+    /// may have changed the card as well: read it again
+    fn put_done(&mut self, job: &Job, etag: String, got: Shown) -> Result<Step, End> {
+        if !etag.is_empty() {
+            return self.done(job, etag, got);
         }
-        self.done(job, etag, got, copy)
+        let c = job.c.clone();
+        let (now, raw) = match caldav::read_card(&self.http, &job.book, &c.href) {
+            Ok(Some(copy)) => copy,
+            // nobody has seen it there: it waits until a download finds it,
+            // or it would leave the phone with the next one
+            _ if c.is_new => {
+                return self.settle(move |s| {
+                    s.data.card_changes.iter_mut().filter(|x| x.seq == c.seq).for_each(|x| x.answered = true);
+                    Vec::new()
+                })
+            }
+            // as after a lost answer: what was sent is not what was read,
+            // and a later change made on it would look like a clash
+            _ => return Ok(Step::End),
+        };
+        let Some((_, shown)) = vcard::read(&raw) else { return self.done(job, etag, got) };
+        let copy = (now.clone(), slim(&raw));
+        self.settle(move |s| {
+            // nothing new from the person: it is over, whatever the server
+            // made of it. The number as it was before the change would
+            // otherwise look like one that did not arrive, at every sync.
+            // A later edit goes on from the numbers as they are there
+            let over = change(s, c.seq).is_some_and(|x| (&x.op, &x.after) == (&c.op, &c.after));
+            let got = if over {
+                c.after.shown()
+            } else if alike(&shown, &got) {
+                shown.clone()
+            } else {
+                got
+            };
+            s.card_done(c.seq, &now, &got);
+            if shown != got {
+                take_copy(s, &c, copy);
+            }
+            Vec::new()
+        })
     }
 
     fn send_new(&mut self, job: &Job) -> Result<Step, End> {
@@ -490,9 +547,16 @@ impl<D: Desk> Run<'_, D> {
             Upload::Refused(s) if *s != 409 && !job.earlier => return self.refuse_new(job),
             Upload::Refused(_) | Upload::Gone | Upload::Conflict => {}
         }
+        self.find_new(job, Some(up))
+    }
+
+    /// Is the new contact at our address? `up`: what the server said to it.
+    /// None: it was not sent this time
+    fn find_new(&mut self, job: &Job, up: Option<Upload>) -> Result<Step, End> {
+        let c = &job.c;
         let (etag, raw) = match caldav::read_card(&self.http, &job.book, &c.href) {
             Ok(Some(copy)) => copy,
-            Ok(None) if up == Upload::Conflict => return Ok(Step::Again),
+            Ok(None) if up == Some(Upload::Conflict) => return Ok(Step::Again),
             Ok(None) => return self.refuse_new(job),
             Err(DavError::NotFound) => {
                 self.lost = true;
@@ -502,10 +566,8 @@ impl<D: Desk> Run<'_, D> {
             Err(e) => return Ok(Step::Keep(e)),
         };
         match vcard::read(&raw) {
-            Some((_, now)) if c.sent.contains(&Sent::Put(now.clone())) => {
-                let step = if now == want { Step::End } else { Step::Edit };
-                self.done(job, etag, now, None).map(|_| step)
-            }
+            // when it is there as wanted, nothing is left to send
+            Some((_, now)) if c.edit_for(&now).is_some() => self.done(job, etag, now).map(|_| Step::Edit),
             Some(_) => self.give_up(job, Why::Changed, Some((etag, raw))),
             None => self.refuse_new(job),
         }
@@ -528,11 +590,11 @@ impl<D: Desk> Run<'_, D> {
             Err(e) => return Ok(Step::Keep(e)),
         };
         let Some((_, now)) = vcard::read(&raw) else { return self.give_up(job, Why::Refused, None) };
-        let want = c.after.shown();
-        if !c.is_delete() && now == want {
-            return self.done(job, etag, now, None);
-        }
         let Some(edit) = c.edit_for(&now) else { return self.give_up(job, Why::Changed, Some((etag, raw))) };
+        let want = edit.shown();
+        if !c.is_delete() && now == want {
+            return self.done(job, etag, now);
+        }
         let url = join(&job.book, &c.href);
         let up = if c.is_delete() {
             calsync::delete(&self.http, &url, &etag)
@@ -543,7 +605,7 @@ impl<D: Desk> Run<'_, D> {
             calsync::put(&self.http, &url, VCARD, &text, Some(&etag))
         };
         match up {
-            Upload::Done { .. } if c.is_delete() => self.done(job, String::new(), Shown::default(), None),
+            Upload::Done { .. } if c.is_delete() => self.done(job, String::new(), Shown::default()),
             Upload::Done { etag } => self.put_done(job, etag, want),
             // Nextcloud says "not found" too when the person may not delete
             // it: twice, and it is there
@@ -559,8 +621,9 @@ impl<D: Desk> Run<'_, D> {
     // -- down --
 
     /// What changed in one book. Each group of cards is saved as it comes,
-    /// so one that is cut short goes on from there. True: the phone has seen
-    /// all that the server has
+    /// so one that is cut short goes on from there. data.json is written with
+    /// it only when something in there changed. True: the phone has seen all
+    /// that the server has
     fn download(&mut self, id: &str) -> Result<bool, End> {
         let book = id.to_string();
         let found = self.with(move |s| {
@@ -571,9 +634,9 @@ impl<D: Desk> Run<'_, D> {
             let have: HashSet<&str> = known.iter().map(|k| k.href.as_str()).collect();
             let more: Vec<Known> = s.data.card_changes.iter().filter(|c| c.book == book && !have.contains(c.href.as_str())).map(|c| Known { href: c.href.clone(), ..Default::default() }).collect();
             known.extend(more);
-            Some((b, known))
+            Some((b, known, s.data.last_contact))
         })?;
-        let Some((b, known)) = found else { return Ok(false) };
+        let Some((b, known, last)) = found else { return Ok(false) };
 
         let desk = self.desk;
         let mut news = false;
@@ -585,8 +648,9 @@ impl<D: Desk> Run<'_, D> {
                 let fetched = g.fetched.iter().map(|(h, e, raw)| (h.clone(), e.clone(), slim(raw))).collect();
                 let (id, g) = (id.to_string(), SyncOut { fetched, index: g.index.clone(), removed: g.removed.clone(), ..Default::default() });
                 let saved = desk.with(move |s| {
+                    let was = in_data(s);
                     s.take_cards(&id, &g);
-                    save(s)
+                    s.save_cards() && (in_data(s) == was || s.save())
                 });
                 end = match saved {
                     Some(true) => None,
@@ -617,12 +681,15 @@ impl<D: Desk> Run<'_, D> {
         let saved = self.with(move |s| {
             let same = (&b.ctag, &b.sync_token) == (&out.ctag, &out.sync_token) && out.removed.is_empty();
             let flags = s.cards.contacts.iter().any(|c| c.book == b.id && c.unseen) || s.data.card_changes.iter().any(|c| c.book == b.id && c.unseen);
-            if same && !flags {
-                return true;
+            let was = in_data(s);
+            if !same || flags {
+                s.take_cards(&b.id, &out);
+                s.set_book_state(&b.id, (&b.ctag, &b.sync_token), &out);
+                if !s.save_cards() {
+                    return false;
+                }
             }
-            s.take_cards(&b.id, &out);
-            s.set_book_state(&b.id, (&b.ctag, &b.sync_token), &out);
-            save(s)
+            (in_data(s) == was && s.data.last_contact == last) || s.save()
         })?;
         if !saved {
             return Err(full());

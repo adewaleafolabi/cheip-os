@@ -87,6 +87,10 @@ struct Server<'a> {
     own: Cell<bool>,
     /// writes the names of cards in its lists in another way
     odd: Cell<bool>,
+    /// takes a second card with the same UID
+    twins: Cell<bool>,
+    /// gives new cards a UID of its own
+    renames: Cell<bool>,
     /// the books listed; empty: just "home"
     books: RefCell<Vec<&'static str>>,
     during: RefCell<VecDeque<During<'a>>>,
@@ -156,11 +160,12 @@ impl<'a> Server<'a> {
             ("put", now) => {
                 let (uid, _) = vcard::read(&c.body).expect("a card");
                 let twin = self.items.borrow().iter().any(|(p, (_, raw))| *p != c.path && vcard::read(raw).unwrap().0 == uid);
-                if twin {
+                if twin && !self.twins.get() {
                     return say(409);
                 }
                 let path = if self.own.get() && now.is_none() { path(&format!("own{n}")) } else { c.path.clone() };
                 let raw = if self.tidy.get() { c.body.split_inclusive('\n').map(|l| if l.starts_with("TEL") { l.replace(' ', "") } else { l.into() }).collect() } else { c.body.clone() };
+                let raw = if self.renames.get() && now.is_none() { raw.replace(&format!("UID:{uid}"), &format!("UID:own{n}")) } else { raw };
                 let etag = self.set(&path, &raw);
                 (if now.is_some() { 204 } else { 201 }, if self.shy.get() { String::new() } else { etag }, String::new())
             }
@@ -451,11 +456,14 @@ fn a_server_that_gives_no_etag() {
     p.sync(&h);
     assert_eq!(p.find("Bea").1, shown("Bea", &["56", "90"]));
     p.same(&h);
-    // the card cannot be read again: the download does it
+    // the card cannot be read again: the next sync does it
     p.edit("Bea", "Bea C.", &["56"]);
     h.fail("get", Fault::None);
     h.fail("get", Fault::Status(500));
+    let o = p.sync(&h);
+    assert_eq!((o.toasts.len(), o.error, o.next, h.count("put")), (0, None, Pause::Short, 1));
     p.well(&h);
+    assert_eq!(h.count("put"), 0);
 }
 
 #[test]
@@ -647,7 +655,7 @@ fn a_new_one_sent_twice_is_there_once() {
 
 #[test]
 fn a_new_one_there_without_a_download() {
-    // the 412 says it: the book could not be read before
+    // it is at our address: that says it, when the book cannot be read
     let (p, h) = Phone::with_ada();
     p.add("Bea", "2");
     h.fail("put", Fault::Lost);
@@ -656,9 +664,9 @@ fn a_new_one_there_without_a_download() {
     for new in ["Bea", "Bea B."] {
         p.edit("Bea", new, &["2"]);
         h.fail("delta", Fault::Status(500));
-        h.fail("put", Fault::None);
         h.fail("delta", Fault::Down);
         let o = p.sync(&h);
+        assert_eq!(h.count("put"), usize::from(new == "Bea B."), "only the edit");
         assert_eq!((o.toasts.len(), h.all()[1].name.as_str(), p.queue().len()), (0, new, 0));
         if new == "Bea" {
             p.well(&h);
@@ -728,10 +736,217 @@ fn refused_new_ones_stay_on_the_phone() {
     assert!(p.own("Bea"));
 }
 
+/// 503 for each card in the download
+struct Sick<'a, 'b>(&'a Server<'b>);
+
+impl Http for Sick<'_, '_> {
+    fn send(&self, m: &str, u: &str, h: &[(&str, &str)], b: &str) -> Result<Resp, String> {
+        let mut r = self.0.send(m, u, h, b)?;
+        if b.contains("multiget") {
+            r.body = r.body.replace("200 OK", "503 Service Unavailable");
+        }
+        Ok(r)
+    }
+}
+
+#[test]
+fn a_new_one_is_not_sent_again_unseen() {
+    // the server takes a second one: only a whole search says that the first
+    // is not there
+    for sick in [false, true] {
+        let (p, h) = (Phone::new(), Server::default());
+        p.well(&h);
+        h.own.set(true);
+        h.twins.set(true);
+        let id = p.add("Bea", "2");
+        h.fail("put", Fault::Lost);
+        h.fail("delta", Fault::Down);
+        p.sync(&h);
+        h.calls.borrow_mut().clear();
+        if sick {
+            run_guarded(&Sick(&h), &p, "a1", 5000);
+        } else {
+            h.fail("delta", Fault::Status(500));
+            h.fail("delta", Fault::Status(500));
+            p.sync(&h);
+        }
+        assert_eq!((h.count("put"), h.all().len(), p.queue().len()), (0, 1, 1));
+        assert!(!p.own("Bea"));
+        p.well(&h);
+        assert_eq!((h.count("put"), h.all().len(), p.names(), p.find("Bea").0), (0, 1, vec!["Bea".to_string()], id));
+    }
+}
+
+#[test]
+fn a_new_one_the_server_says_it_has() {
+    // it says "done" and has nothing, or what it has could not be read: the
+    // contact is never sent again, and stays on the phone
+    for unread in [false, true] {
+        for new in ["Bea", "Bea B."] {
+            let (p, h) = Phone::with_ada();
+            let id = p.add("Bea", "2");
+            h.fail("put", Fault::Status(201));
+            if unread {
+                h.fail("props", Fault::Status(500));
+            }
+            let o = p.sync(&h);
+            assert_eq!((o.toasts.len(), o.error, o.next, h.count("put")), (0, None, Pause::Short, 1));
+            assert_eq!((p.names().len(), p.queue().len(), p.own("Bea")), (2, 1, false));
+            // that goes into the file
+            let q = p.queue();
+            assert_eq!(serde_json::from_str::<Vec<CardChange>>(&serde_json::to_string(&q).unwrap()).unwrap(), q);
+            p.edit("Bea", new, &["2"]);
+            // no whole search: it waits
+            h.fail("delta", Fault::Status(500));
+            h.fail("delta", Fault::Status(500));
+            p.sync(&h);
+            assert_eq!((h.count("put"), p.queue().len(), p.own(new)), (0, 1, false));
+            assert_eq!(p.sync(&h).toasts, [format!("“{new}” could not be saved to home. It is kept on this phone.")]);
+            assert_eq!((h.count("put"), p.own(new), p.find(new).0), (0, true, id));
+            p.well(&h);
+            assert_eq!((h.count("put"), h.all().len(), p.names().len()), (0, 1, 2));
+        }
+    }
+    // it is there, only the look at it failed
+    let (p, h) = Phone::with_ada();
+    h.shy.set(true);
+    let id = p.add("Cleo", "3");
+    h.fail("put", Fault::None);
+    h.fail("props", Fault::Status(500));
+    p.sync(&h);
+    p.well(&h);
+    assert_eq!((h.count("put"), h.all().len(), p.find("Cleo").0), (0, 2, id));
+    // it is under an address of the server's own: found, not sent again
+    h.own.set(true);
+    h.shy.set(true);
+    h.twins.set(true);
+    let id = p.add("Dora", "4");
+    assert_eq!((p.sync(&h).toasts.len(), h.count("put")), (0, 1));
+    p.well(&h);
+    assert_eq!((h.count("put"), h.all().len(), p.names().len(), p.find("Dora").0), (0, 3, 3, id));
+}
+
+#[test]
+fn a_new_one_under_another_uid() {
+    // nothing says that it is ours: once there, once on the phone
+    let (p, h) = Phone::with_ada();
+    [&h.own, &h.shy, &h.twins, &h.renames].iter().for_each(|f| f.set(true));
+    p.add("Bea", "2");
+    let (mut puts, mut told) = (0, vec![]);
+    for _ in 0..3 {
+        told.extend(p.sync(&h).toasts);
+        puts += h.count("put");
+    }
+    assert_eq!((puts, told), (1, vec!["“Bea” could not be saved to home. It is kept on this phone.".to_string()]));
+    p.well(&h);
+    assert_eq!((h.all().len(), p.names(), p.own("Bea")), (2, vec!["Ada".to_string(), "Bea".into(), "Bea".into()], true));
+}
+
+#[test]
+fn numbers_the_server_writes_in_its_own_way() {
+    let lost = |p: &Phone, h: &Server| {
+        h.fail("put", Fault::Lost);
+        h.fail("delta", Fault::Down);
+        p.sync(h);
+    };
+    // a new one, as it was and edited since
+    for new in ["Bea", "Bea B."] {
+        let (p, h) = Phone::with_ada();
+        h.tidy.set(true);
+        h.shy.set(true);
+        p.add("Bea", "5 6");
+        lost(&p, &h);
+        p.edit("Bea", new, &["5 6"]);
+        p.well(&h);
+        assert_eq!((h.all()[1].clone(), h.count("put")), (shown(new, &["56"]), usize::from(new != "Bea")));
+        // an edit
+        p.edit(new, "Bea C.", &["56", "7 8"]);
+        lost(&p, &h);
+        p.edit("Bea C.", "Bea D.", &["56", "7 8", "9"]);
+        p.well(&h);
+        assert_eq!(h.all()[1], shown("Bea D.", &["56", "78", "9"]));
+        // edited again while it is sent
+        p.edit("Bea D.", "Bea E.", &["1 0"]);
+        h.then("put", |_| p.edit("Bea E.", "Bea F.", &["1 0"]));
+        p.sync(&h);
+        p.well(&h);
+        assert_eq!(h.all()[1], shown("Bea F.", &["10"]));
+    }
+    // only the writing of a number changed on the phone: that goes up
+    let (p, h) = Phone::with_ada();
+    h.card("ada", "Ada", &["5 6"]);
+    p.well(&h);
+    p.edit("Ada", "Ada", &["56"]);
+    p.well(&h);
+    assert_eq!((h.count("put"), h.all()), (1, vec![shown("Ada", &["56"])]));
+    // and it is over when the server goes on writing it as before
+    h.tidy.set(true);
+    h.shy.set(true);
+    p.edit("Ada", "Ada", &["5 6"]);
+    p.sync(&h);
+    assert_eq!((h.count("put"), p.queue()), (1, vec![]));
+    p.well(&h);
+    assert_eq!((h.count("put"), p.find("Ada").1), (0, shown("Ada", &["56"])));
+    // also with another one made while the first is sent
+    p.edit("Ada", "Ada", &["5 6"]);
+    h.then("put", |_| p.edit("Ada", "Ada", &["5-6"]));
+    p.sync(&h);
+    p.well(&h);
+    p.well(&h);
+    assert_eq!((h.count("put"), h.all()), (0, vec![shown("Ada", &["5-6"])]));
+}
+
+#[test]
+fn a_put_nobody_saw_arrive() {
+    // done, but the look at it fails: what was sent is not what is there
+    for meanwhile in [true, false] {
+        let (p, h) = Phone::with_ada();
+        h.tidy.set(true);
+        h.shy.set(true);
+        p.edit("Ada", "Ada L.", &["5 6"]);
+        h.fail("props", Fault::None);
+        h.fail("props", Fault::Status(503));
+        h.fail("delta", Fault::Down);
+        if meanwhile {
+            h.then("put", |_| p.delete("Ada L."));
+        }
+        assert_eq!((p.sync(&h).toasts.len(), h.count("put")), (0, 1));
+        if !meanwhile {
+            p.delete("Ada L.");
+        }
+        p.well(&h);
+        assert_eq!((h.all(), p.names().len()), (vec![], 0));
+    }
+    // nothing more from the person: seen the next time, not sent again
+    let (p, h) = Phone::with_ada();
+    h.tidy.set(true);
+    h.shy.set(true);
+    p.edit("Ada", "Ada L.", &["5 6"]);
+    h.fail("props", Fault::None);
+    h.fail("props", Fault::Status(503));
+    p.sync(&h);
+    p.well(&h);
+    assert_eq!((h.count("put"), p.find("Ada L.").1), (0, shown("Ada L.", &["56"])));
+}
+
+#[test]
+fn another_number_is_not_another_writing() {
+    let (p, h) = Phone::with_ada();
+    p.edit("Ada", "Ada", &["333 1234567"]);
+    h.fail("put", Fault::Lost);
+    h.fail("delta", Fault::Down);
+    p.sync(&h);
+    let theirs = shown("Ada", &["+39 333 1234567"]);
+    h.card("ada", "Ada", &["+39 333 1234567"]);
+    p.edit("Ada", "Ada", &["9"]);
+    assert_eq!(p.sync(&h).toasts, ["“Ada” was changed on the server. The server copy is kept."]);
+    assert_eq!((h.count("put"), h.all(), p.find("Ada").1), (0, vec![theirs.clone()], theirs));
+}
+
 #[test]
 fn a_new_one_refused_after_a_lost_answer() {
     // it is there, under an address of the server's own; the book cannot be
-    // read, and the server takes no second one
+    // read
     let (p, h) = Phone::with_ada();
     h.own.set(true);
     p.add("Bea", "2");
@@ -740,10 +955,9 @@ fn a_new_one_refused_after_a_lost_answer() {
     p.sync(&h);
     for told in [1, 0] {
         h.fail("delta", Fault::Status(500));
-        h.fail("put", Fault::None);
         h.fail("delta", Fault::Status(500));
         let o = p.sync(&h);
-        assert_eq!((o.toasts.len(), h.count("put"), p.queue().len()), (told, 1, 1));
+        assert_eq!((o.toasts.len(), h.count("put"), p.queue().len()), (told, 0, 1));
         assert!(!p.own("Bea"));
     }
     p.well(&h);
@@ -863,6 +1077,22 @@ fn a_panic_is_an_error_of_the_account() {
     assert_eq!((o.error, o.next), (Some(p.account().card_error), Pause::Failed));
     assert!(!p.account().card_error.is_empty() && p.account().error.is_empty());
     p.well(&h);
+}
+
+#[test]
+fn a_panic_keeps_what_was_told() {
+    struct Late<'a, 'b>(&'a Server<'b>);
+    impl Http for Late<'_, '_> {
+        fn send(&self, m: &str, u: &str, h: &[(&str, &str)], b: &str) -> Result<Resp, String> {
+            assert!(!b.contains("sync-collection"), "a test");
+            self.0.send(m, u, h, b)
+        }
+    }
+    let (p, h) = Phone::with_ada();
+    h.card("ada", "Ada King", &["1"]);
+    p.edit("Ada", "Ada L.", &["1"]);
+    let o = run_guarded(&Late(&h), &p, "a1", 5000);
+    assert_eq!((o.toasts, o.next), (vec![CHANGED.to_string()], Pause::Failed));
 }
 
 // ---- the list of books ----
@@ -1127,16 +1357,6 @@ fn too_many_changes_for_one_answer() {
 fn a_card_in_trouble_is_asked_for_again() {
     let (p, h) = Phone::with_ada();
     h.card("bea", "Bea", &["2"]);
-    struct Sick<'a, 'b>(&'a Server<'b>);
-    impl Http for Sick<'_, '_> {
-        fn send(&self, m: &str, u: &str, h: &[(&str, &str)], b: &str) -> Result<Resp, String> {
-            let mut r = self.0.send(m, u, h, b)?;
-            if b.contains("multiget") {
-                r.body = r.body.replace("200 OK", "503 Service Unavailable");
-            }
-            Ok(r)
-        }
-    }
     let o = run_guarded(&Sick(&h), &p, "a1", 5000);
     assert_eq!((o.error, o.next, p.names()), (None, Pause::Short, vec!["Ada".to_string()]));
     p.well(&h);
@@ -1166,4 +1386,35 @@ fn a_full_phone_stops() {
     p.well(&h);
     assert_eq!(Store::open(dir.clone()).people().count(), 120);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn nothing_is_sent_that_is_not_noted() {
+    let dir = std::env::temp_dir().join(format!("cheip-contactsync-note-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("data.json.tmp")).unwrap();
+    let (p, h) = Phone::with_ada();
+    p.store.borrow_mut().path = Some(dir.join("data.json"));
+    p.edit("Ada", "Ada L.", &["1"]);
+    p.add("Bea", "2");
+    let o = p.sync(&h);
+    assert_eq!((o.error.as_deref(), o.next), (Some("The contacts could not be saved on the phone"), Pause::Failed));
+    assert_eq!((h.count("props"), h.count("put"), p.queue().len()), (0, 0, 2));
+    std::fs::remove_dir(dir.join("data.json.tmp")).unwrap();
+    p.well(&h);
+    assert_eq!(h.all().len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_download_writes_data_once() {
+    let saves = |n: usize| {
+        let (p, h) = (Phone::new(), many(n));
+        let before = p.store.borrow().saves.get();
+        p.well(&h);
+        assert_eq!(h.count("cards"), n.div_ceil(50));
+        let after = p.store.borrow().saves.get();
+        after - before
+    };
+    assert_eq!(saves(40), saves(220));
 }

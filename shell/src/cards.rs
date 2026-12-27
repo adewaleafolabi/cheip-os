@@ -78,13 +78,28 @@ impl CardChange {
     /// `after` as a change to `server`, the version the server has now: for
     /// `vcard::patch`. None: neither what the change was made on nor
     /// anything sent from here, so somebody else changed it. For a delete
-    /// only whether it is None counts
+    /// only whether it is None counts.
+    ///
+    /// Some servers write the numbers they get in their own way: that is
+    /// still what was sent, and a number the person did not change since
+    /// stays as it is there. Not so for what the change was made on, that
+    /// was read from the server: written in another way, somebody did it
     pub fn edit_for(&self, server: &Shown) -> Option<Edit> {
         if *server == self.before {
             return Some(self.after.clone());
         }
-        let k = self.sent.iter().rposition(|s| matches!(s, Sent::Put(p) if p == server))?;
-        Some(self.edit_on(server, self.places.get(k)))
+        let find = |same: &dyn Fn(&Shown) -> bool| self.sent.iter().enumerate().rev().find_map(|(k, s)| match s {
+            Sent::Put(p) if same(p) => Some((k, p)),
+            _ => None,
+        });
+        let (k, sent) = find(&|p| p == server).or_else(|| find(&|p| alike(p, server)))?;
+        let mut e = self.edit_on(server, self.places.get(k));
+        for n in &mut e.numbers {
+            if let Some(i) = n.from.filter(|&i| sent.numbers.get(i).is_some_and(|s| s.number == n.number)) {
+                n.number = server.numbers[i].number.clone();
+            }
+        }
+        Some(e)
     }
 
     /// `after` with the places of its numbers in `on`
@@ -144,6 +159,14 @@ fn clean(want: Edit, had: usize) -> Option<Edit> {
     (!name.is_empty() && !numbers.is_empty()).then_some(Edit { name, numbers })
 }
 
+/// The same but for the way the numbers are written: what stands between
+/// the digits. Stricter than `same_number`, for which a number with and
+/// without its country is one: here that is somebody's change
+pub(crate) fn alike(a: &Shown, b: &Shown) -> bool {
+    let plain = |n: &str| n.replace(|c: char| c.is_whitespace() || "-./()".contains(c), "");
+    a.name == b.name && a.numbers.len() == b.numbers.len() && a.numbers.iter().zip(&b.numbers).all(|(x, y)| x.label == y.label && plain(&x.number) == plain(&y.number))
+}
+
 fn book_number(id: &str) -> i64 {
     id.rsplit_once("/b").and_then(|(_, n)| n.parse().ok()).unwrap_or(0)
 }
@@ -180,11 +203,10 @@ impl Store {
         self.cards_text().is_some_and(|text| crate::calcache::write(&path, &text))
     }
 
-    /// After a step that touches both files: cards.json, then data.json
-    pub fn save_all(&self) {
-        if self.save_cards() {
-            self.save();
-        }
+    /// After a step that touches both files: cards.json, then data.json.
+    /// False when one could not be written
+    pub fn save_all(&self) -> bool {
+        self.save_cards() && self.save()
     }
 
     pub(crate) fn load_cards(&mut self) {
@@ -805,7 +827,9 @@ impl Store {
     pub fn card_refused(&mut self, seq: i64) -> bool {
         let Some(i) = self.data.card_changes.iter().position(|c| c.seq == seq) else { return true };
         let ch = &self.data.card_changes[i];
-        if ch.sent.last().is_some_and(|s| *s != ch.version()) {
+        // one the server said it has is not sent again, edited or not
+        let over = ch.is_new && ch.answered;
+        if !over && ch.sent.last().is_some_and(|s| *s != ch.version()) {
             return false;
         }
         let ch = self.data.card_changes.remove(i);

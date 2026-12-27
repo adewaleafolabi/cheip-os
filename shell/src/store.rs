@@ -327,6 +327,10 @@ pub struct CardChange {
     pub places: Vec<Vec<Option<usize>>>,
     /// The person was told that the server does not take it
     pub told: bool,
+    /// New, and the server said that it has it, but it was not seen there:
+    /// it is looked for, and never sent again
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub answered: bool,
     /// As `BookContact::unseen`, for when cards.json is lost
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unseen: bool,
@@ -770,11 +774,12 @@ impl Store {
         st
     }
 
-    /// data.json only: `save_cards` writes the accounts' contacts
-    pub fn save(&self) {
+    /// data.json only: `save_cards` writes the accounts' contacts. False when
+    /// it could not be written: the file is as it was
+    pub fn save(&self) -> bool {
         #[cfg(test)]
         self.saves.set(self.saves.get() + 1);
-        let Some(path) = &self.path else { return };
+        let Some(path) = &self.path else { return true };
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
@@ -782,18 +787,19 @@ impl Store {
         let tmp = path.with_extension("json.tmp");
         // and on the card for real before the rename (sync): settings survive
         // a power off or a crash right after a change
-        if let Ok(s) = serde_json::to_string_pretty(&self.data) {
-            let ok = fs::File::create(&tmp).and_then(|mut f| {
-                use std::io::Write;
-                f.write_all(s.as_bytes())?;
-                f.sync_all()
-            });
-            if ok.is_ok() && fs::rename(&tmp, path).is_ok() {
-                if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
-                    let _ = dir.sync_all();
-                }
-            }
+        let Ok(s) = serde_json::to_string_pretty(&self.data) else { return false };
+        let ok = fs::File::create(&tmp).and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(s.as_bytes())?;
+            f.sync_all()
+        });
+        if ok.is_err() || fs::rename(&tmp, path).is_err() {
+            return false;
         }
+        if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
+            let _ = dir.sync_all();
+        }
+        true
     }
 
     pub fn upsert_note(&mut self, id: i32, title: &str, body: &str, now: i64) -> i32 {

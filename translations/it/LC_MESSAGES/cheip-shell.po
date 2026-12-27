@@ -4062,15 +4062,15 @@ msgstr "Il server è pieno"
 msgid "No network"
 msgstr "Nessuna rete"
 
-#: shell/src/calsync.rs:78 shell/src/calsync.rs:673 shell/src/contactsync.rs:282
+#: shell/src/calsync.rs:78 shell/src/calsync.rs:673 shell/src/contactsync.rs:292
 msgid "The server did not answer"
 msgstr "Il server non ha risposto"
 
-#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:201
+#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:214
 msgid "“%1” could not be changed on the server."
 msgstr "Non è stato possibile modificare “%1” sul server."
 
-#: shell/src/calsync.rs:321 shell/src/contactsync.rs:200 shell/src/contactsync.rs:239
+#: shell/src/calsync.rs:321 shell/src/contactsync.rs:213 shell/src/contactsync.rs:252
 msgid "“%1” could not be saved to %2. It is kept on this phone."
 msgstr "Non è stato possibile salvare “%1” in %2. Resta su questo telefono."
 
@@ -4078,19 +4078,19 @@ msgstr "Non è stato possibile salvare “%1” in %2. Resta su questo telefono.
 msgid "“%1” could not be moved to %2. It is back in %3."
 msgstr "Non è stato possibile spostare “%1” in %2. È tornato in %3."
 
-#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:216
+#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:229
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr "Il server non accetta ancora “%1”. Resta su questo telefono e si riproverà."
 
-#: shell/src/calsync.rs:422 shell/src/contactsync.rs:208 shell/src/ctl_caldav.rs:824
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:221 shell/src/ctl_caldav.rs:824
 msgid "“%1” was deleted on the server."
 msgstr "“%1” è stato eliminato sul server."
 
-#: shell/src/calsync.rs:439 shell/src/contactsync.rs:216
+#: shell/src/calsync.rs:439 shell/src/contactsync.rs:229
 msgid "The server does not delete “%1” yet. It is tried again."
 msgstr "Il server non elimina ancora “%1”. Si riproverà."
 
-#: shell/src/calsync.rs:630 shell/src/contactsync.rs:104
+#: shell/src/calsync.rs:630 shell/src/contactsync.rs:115
 msgid "Something in this account could not be read"
 msgstr "Qualcosa in questo account non si può leggere"
 
@@ -4114,27 +4114,27 @@ msgstr "Il calendario di “%1” non è più sul server. L'evento resta su ques
 msgid "On this phone"
 msgstr "Su questo telefono"
 
-#: shell/src/contactsync.rs:199 shell/src/ctl_caldav.rs:822
+#: shell/src/contactsync.rs:212 shell/src/ctl_caldav.rs:822
 msgid "“%1” was changed on the server. The server copy is kept."
 msgstr "“%1” è stato modificato sul server. Resta la versione del server."
 
-#: shell/src/contactsync.rs:237
+#: shell/src/contactsync.rs:250
 msgid "“%1” could not be removed from %2: that address book is no longer on the server."
 msgstr "Impossibile eliminare “%1” da %2: quella rubrica non è più sul server."
 
-#: shell/src/contactsync.rs:241
+#: shell/src/contactsync.rs:254
 msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
 msgstr "La rubrica di “%1” non è più sul server. Il contatto resta su questo telefono."
 
-#: shell/src/contactsync.rs:336
+#: shell/src/contactsync.rs:346
 msgid "No contacts found at this address"
 msgstr "Nessun contatto a questo indirizzo"
 
-#: shell/src/contactsync.rs:344
+#: shell/src/contactsync.rs:354
 msgid "The server lists no address books for this account"
 msgstr "Il server non elenca rubriche per questo account"
 
-#: shell/src/contactsync.rs:635
+#: shell/src/contactsync.rs:702
 msgid "The contacts could not be saved on the phone"
 msgstr "Impossibile salvare i contatti sul telefono"
 

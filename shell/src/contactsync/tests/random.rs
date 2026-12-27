@@ -123,6 +123,8 @@ impl Http for World {
             // this very card, between the look and the change
             7 | 10 | 11 if write => self.on_the_server(Some(url::Url::parse(url).unwrap().path())),
             7 => self.on_the_server(None),
+            // says that it has a new one, and does not
+            12 if headers.contains(&("If-None-Match", "*")) && !self.server.items.borrow().contains_key(url::Url::parse(url).unwrap().path()) => return Ok(Resp { status: 201, ..Default::default() }),
             _ => {}
         }
         let r = self.server.send(method, url, headers, body);
@@ -147,7 +149,9 @@ impl World {
         s.save();
         let server = Server::default();
         server.own.set(seed % 3 == 0);
+        server.twins.set(seed % 6 == 0);
         server.shy.set(seed % 4 == 1);
+        server.tidy.set(seed % 8 == 1);
         let mut r = Rng(seed * 7919 + 1);
         (0..5).for_each(|_| {
             r.below(9);
@@ -187,6 +191,12 @@ impl World {
 
     /// Another version of `had`: name and numbers
     fn change(&self, had: &Shown) -> Edit {
+        if self.below(5) == 0 {
+            // only the writing of its numbers
+            let other = |n: &str| if n.contains(' ') { n.replacen(' ', "", 1) } else { format!("{} {}", &n[..4], &n[4..]) };
+            let numbers = had.numbers.iter().enumerate().map(|(i, n)| Wanted { number: other(&n.number), label: n.label.clone(), from: Some(i) }).collect();
+            return Edit { name: had.name.clone(), numbers };
+        }
         let mut e = Edit { name: format!("{} v{}", tag(&had.name), self.next()), numbers: Vec::new() };
         for (i, n) in had.numbers.iter().enumerate() {
             match self.below(4) {
@@ -201,6 +211,12 @@ impl World {
         e
     }
 
+    /// What was told before is not about this
+    fn type_in(&self, t: String, s: Shown) {
+        self.toasts.borrow_mut().retain(|x| !x.contains(&format!("“{t} ")));
+        self.typed.borrow_mut().insert(t, s);
+    }
+
     fn on_the_phone(&self) {
         let what = self.below(6);
         let mut s = self.store.borrow_mut();
@@ -209,7 +225,7 @@ impl World {
             let e = Edit { name: format!("P{} v0", self.next()), numbers: vec![Wanted { number: self.number(), label: "mobile".into(), from: None }] };
             s.save_person(0, &book, e.clone()).unwrap();
             self.born.borrow_mut().insert(tag(&e.name));
-            self.typed.borrow_mut().insert(tag(&e.name), e.shown());
+            self.type_in(tag(&e.name), e.shown());
         } else {
             let all: Vec<(i64, Shown)> = s.people().map(|p| (p.id, Shown { name: p.name.into(), numbers: p.numbers.to_vec() })).collect();
             let Some((id, had)) = all.get(self.below(all.len())) else { return };
@@ -221,7 +237,7 @@ impl World {
             } else {
                 let e = self.change(had);
                 s.save_person(*id, &book, e.clone()).unwrap();
-                self.typed.borrow_mut().insert(t, e.shown());
+                self.type_in(t, e.shown());
             }
         }
         s.save();
@@ -316,7 +332,7 @@ impl World {
         // what the person typed is there, or they were told
         for (t, want) in self.typed.borrow().iter() {
             let told = toasts.iter().any(|x| x.contains(&format!("“{t} ")));
-            assert!(people.get(t) == Some(want) || told, "{step}: {t} should be {want:?}, is {:?}", people.get(t));
+            assert!(people.get(t).is_some_and(|s| tidy(s) == tidy(want)) || told, "{step}: {t} should be {want:?}, is {:?}", people.get(t));
         }
         // and no edit took away what the phone does not show
         for (_, raw) in items.values() {
@@ -328,6 +344,13 @@ impl World {
 }
 
 type Copyless = (String, Shown);
+
+/// Some servers write numbers in their own way
+fn tidy(s: &Shown) -> Shown {
+    let mut s = s.clone();
+    s.numbers.iter_mut().for_each(|n| n.number.retain(|c| c != ' '));
+    s
+}
 
 fn run(seeds: std::ops::Range<u64>) {
     for seed in seeds {
