@@ -454,6 +454,8 @@ fn remove(ui: &AppWindow, st: &Shared, id: &str) {
     let forgotten = accounts::set_pass(id, None);
     let back = back_text(&s.store.data, &gone.back);
     controller::push_calendar(ui, &s);
+    // its contacts leave the lists, and names the calls and messages
+    crate::ctl_comm::push(ui, &s);
     crate::ctl_settings::account_gone(ui, &s, id);
     drop(s);
     crate::bg(move || crate::calcache::forget(&gone.cals));

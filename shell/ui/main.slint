@@ -476,6 +476,11 @@ export component AppWindow inherits Window {
             if (Shell.app-id == "calendar" && Cal.choosing) { Cal.choosing = false; return; }
             if (Shell.app-id == "calendar" && Cal.picking) { Cal.picking = false; return; }
             if (Shell.app-id == "calendar" && Cal.editing > -2) { Cal.editing = -2; return; }
+            if (Shell.app-id == "phone" && Phone.book-choosing) { Phone.book-choosing = false; return; }
+            if (Shell.app-id == "phone" && Phone.country-picking) { Phone.country-picking = false; return; }
+            if (Shell.app-id == "phone" && Phone.adding) { Phone.adding = false; return; }
+            if (Shell.app-id == "phone" && Phone.menu-open) { Phone.menu-open = false; return; }
+            if (Shell.app-id == "phone" && Phone.sheet-open) { Phone.sheet-open = false; return; }
             if (Shell.app-id == "code" && CodeG.naming > 0) { CodeG.naming = 0; return; }
             if (Shell.app-id == "code" && CodeG.ask-close >= 0) { CodeG.ask-close = -1; return; }
             if (Shell.app-id == "code" && CodeG.panel > 0) { CodeG.panel = 0; return; }

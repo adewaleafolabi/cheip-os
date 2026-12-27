@@ -330,6 +330,256 @@ fn calendar_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared
     ctx.shot("calendar-to-settings");
 }
 
+/// Contacts of an account in the Phone app: the list, the sheets, the form
+/// with "Saved in" and its picker, and what is left when a sync takes the
+/// contact away. Taps as a finger would; each CHECK line says if it did
+/// what it should
+fn phone_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
+    use cheip_shell::{caldav::{RemoteCal, SyncOut}, ctl_comm, store::{Account, PhoneNumber}, vcard};
+    let window = ctx.window.clone();
+    let press = |ctx: &Ctx, x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
+        // a list that scrolls waits to see if it is a drag
+        ctx.advance(200);
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
+        ctx.advance(700);
+    };
+    let check = |what: &str, ok: bool| println!("CHECK {} {what}", if ok { "ok    " } else { "FAILED" });
+    let (w, h) = (w_px() as f32 / 2.0, h_px() as f32 / 2.0);
+    let land = w > h;
+    let (cx, top) = if land { (88.0, 72.0) } else { (0.0, 96.0) };
+    let p = ui.global::<Phone>();
+    let account = |label: &str, books: &[(&str, bool)]| -> Vec<String> {
+        let mut s = st.borrow_mut();
+        let id = s.store.add_account(Account { kind: "caldav".into(), label: label.into(), user: "ada@example.org".into(), server: "https://dav.example.org/".into(), contacts: true, ..Default::default() });
+        let list: Vec<RemoteCal> = books.iter().map(|(n, w)| RemoteCal { href: format!("https://dav.example.org/{id}/{n}/"), name: n.to_string(), writable: *w, ..Default::default() }).collect();
+        s.store.set_books(&id, &list);
+        s.store.data.books.iter_mut().for_each(|b| b.shown = true);
+        s.store.data.books.iter().filter(|b| b.account == id).map(|b| b.id.clone()).collect()
+    };
+    let bring = |book: &str, people: &[(&str, &[(&str, &str)])]| {
+        let mut s = st.borrow_mut();
+        let cards = people.iter().map(|(name, numbers)| {
+            let shown = vcard::Shown { name: name.to_string(), numbers: numbers.iter().map(|(n, l)| PhoneNumber::new(n, l)).collect() };
+            let slug: String = name.bytes().map(|b| format!("{b:02x}")).collect();
+            (format!("https://dav.example.org/{book}/{slug}.vcf"), "e".to_string(), vcard::write_card(&format!("{book}-{slug}"), &shown))
+        });
+        s.store.take_cards(book, &SyncOut { fetched: cards.collect(), ..Default::default() });
+        ctl_comm::push(ui, &s);
+    };
+    let id = |name: &str| st.borrow().store.people().find(|c| c.name == name).map_or(0, |c| c.id as i32);
+    let sheet = |name: &str| {
+        p.set_sheet(p.invoke_lookup(id(name), "".into()));
+        p.set_sheet_open(true);
+    };
+    let book_of = |name: &str| st.borrow().store.people().find(|c| c.name == name).map(|c| c.book.to_string());
+
+    // no account: the form as it always was
+    p.invoke_form_start(0, "".into());
+    ctx.advance(800);
+    ctx.shot("form-no-account");
+    check("no account: no place in the form", !p.get_form_place());
+    p.set_adding(false);
+
+    let books = account("Fastmail", &[("Personal", true), ("Company", false)]);
+    let many: Vec<(String, &str)> = (1..=12).map(|i| (format!("+39 02 5550 {i:04}"), ["mobile", "home", "work", "other"][i % 4])).collect();
+    let many: Vec<(&str, &str)> = many.iter().map(|(n, l)| (n.as_str(), *l)).collect();
+    let long = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewis";
+    bring(&books[0], &[
+        ("Ada Lovelace", &[("+39 333 555 0101", "mobile"), ("02 555 0102", "work")]),
+        ("Grace Hopper", &[("+1 212 555 0103", "mobile")]),
+        (long, &[("+49 30 5550104", "work")]),
+        ("ليلى الحداد", &[("+961 1 555 010", "mobile")]),
+        ("Switchboard", &many),
+    ]);
+    bring(&books[1], &[("Reception", &[("+39 02 555 0100", "work")])]);
+
+    for (theme, tail) in [(0, ""), (1, "-light")] {
+        ui.global::<Style>().invoke_set_theme(theme);
+        let snap = |ctx: &mut Ctx, name: &str| {
+            ctx.advance(800);
+            ctx.shot(&format!("{name}{tail}"));
+        };
+        snap(ctx, "list");
+        for (who, name) in [("Grace Hopper", "sheet-account"), ("Reception", "sheet-read-only"), ("Andrea", "sheet-phone"), ("Ada Lovelace", "sheet-two-numbers"), (long, "sheet-long-name"), ("Switchboard", "sheet-12-numbers")] {
+            sheet(who);
+            snap(ctx, name);
+            p.set_sheet_open(false);
+            ctx.advance(400);
+        }
+        p.invoke_form_start(0, "".into());
+        snap(ctx, "form-new");
+        p.set_book_choosing(true);
+        snap(ctx, "form-picker");
+        p.set_book_choosing(false);
+        p.invoke_form_start(id("Grace Hopper"), "".into());
+        snap(ctx, "form-account");
+        p.invoke_form_start(id("Andrea"), "".into());
+        snap(ctx, "form-phone");
+        // sideways the place is under the edge
+        window.dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(w / 2.0, h - 60.0), delta_x: 0.0, delta_y: -900.0 });
+        snap(ctx, "form-phone-end");
+        p.set_adding(false);
+        ctx.advance(400);
+    }
+    ui.global::<Style>().invoke_set_theme(0);
+
+    // the taps. The first row is Marco, the favourite
+    press(ctx, cx + (w - cx) / 2.0, top + 84.0);
+    check("a tap opens the sheet", p.get_sheet_open() && p.get_sheet().name == "Marco");
+    ui.invoke_hw_back();
+    ctx.advance(500);
+    check("back closes the sheet", !p.get_sheet_open() && ui.global::<Shell>().get_app_open());
+    // an account's contact with one number: its sheet is 404 high
+    let sheet_top = h - 404.0f32.min(h - 40.0);
+    let action = |n: f32| (12.0 + (w - 24.0) * (n * 2.0 + 1.0) / 10.0, sheet_top + 218.0 + 24.0);
+    let star = |name: &str| st.borrow().store.people().any(|c| c.name == name && c.favorite);
+    sheet("Grace Hopper");
+    ctx.advance(800);
+    press(ctx, action(2.0).0, action(2.0).1);
+    check("star: on, in the store and in the sheet", star("Grace Hopper") && p.get_sheet().favorite);
+    check("star: nothing waits to be sent", st.borrow().store.data.card_changes.is_empty());
+    ctx.shot("tap-star");
+    press(ctx, action(3.0).0, action(3.0).1);
+    check("edit opens the form", p.get_adding() && p.get_form_name() == "Grace Hopper" && !p.get_sheet_open());
+    check("in an account the place cannot be chosen", p.get_form_place() && !p.get_form_movable());
+    press(ctx, w - 50.0, 56.0);
+    check("save without a change sends nothing", !p.get_adding() && st.borrow().store.data.card_changes.is_empty());
+
+    // a contact of the phone moves with the picker, and only on Save
+    p.invoke_form_start(id("Andrea"), "".into());
+    ctx.advance(800);
+    if land {
+        p.set_book_choosing(true);
+        ctx.advance(700);
+    } else {
+        press(ctx, w / 2.0, 204.0 + 3.0 * 64.0 + 44.0 + 12.0 + 30.0);
+    }
+    check("the row opens the picker", p.get_book_choosing());
+    ui.invoke_hw_back();
+    ctx.advance(500);
+    check("back closes the picker, not the form", !p.get_book_choosing() && p.get_adding());
+    p.set_book_choosing(true);
+    ctx.advance(700);
+    let n = p.get_form_books().row_count() as f32;
+    press(ctx, w / 2.0, h - (84.0 + n * 64.0).min(h - 40.0) + 68.0 + 64.0 + 32.0);
+    check("a tap picks the address book", !p.get_book_choosing() && p.get_form_book().id == books[0].as_str());
+    check("the choice alone moves nothing", book_of("Andrea").as_deref() == Some(""));
+    ctx.shot("tap-picked");
+    press(ctx, w - 50.0, 56.0);
+    check("save moves it", !p.get_adding() && book_of("Andrea").as_deref() == Some(books[0].as_str()));
+    // back leaves the form
+    p.invoke_form_start(0, "".into());
+    p.set_country_picking(true);
+    ctx.advance(500);
+    ui.invoke_hw_back();
+    check("back closes the countries first", !p.get_country_picking() && p.get_adding());
+    ui.invoke_hw_back();
+    check("back closes the form", !p.get_adding() && ui.global::<Shell>().get_app_open());
+    ctx.advance(500);
+
+    // delete: asks, then the contact goes
+    sheet("Grace Hopper");
+    ctx.advance(800);
+    if land {
+        window.dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(w / 2.0, h - 60.0), delta_x: 0.0, delta_y: -400.0 });
+        ctx.advance(300);
+    }
+    let y = if land { h - 404.0 + 314.0 + 26.0 } else { sheet_top + 314.0 + 26.0 };
+    press(ctx, w / 2.0, y);
+    ctx.shot("tap-delete-ask");
+    check("delete asks first", id("Grace Hopper") != 0);
+    press(ctx, w * 0.75, y);
+    check("delete", id("Grace Hopper") == 0 && !p.get_sheet_open() && st.borrow().store.data.card_changes.iter().any(|c| c.is_delete()));
+
+    // a sync while a sheet or the form is open
+    sheet("Reception");
+    ctx.advance(500);
+    let (ada, desk) = (id("Ada Lovelace"), id("Reception"));
+    let gone = |book: &str, id: i32| {
+        let mut s = st.borrow_mut();
+        let href = s.store.cards.contacts.iter().find(|c| c.id == i64::from(id)).unwrap().href.clone();
+        s.store.take_cards(book, &SyncOut { removed: vec![href], ..Default::default() });
+        ctl_comm::push(ui, &s);
+    };
+    gone(&books[1], desk);
+    check("the sheet closes when its contact goes", !p.get_sheet_open());
+    p.invoke_form_start(ada, "".into());
+    ctx.advance(600);
+    gone(&books[0], ada);
+    check("the form stays when its contact goes", p.get_adding() && p.get_form_id() == ada);
+    press(ctx, w - 50.0, 56.0);
+    check("save adds nothing by itself", p.get_adding() && p.get_form_id() == 0 && id("Ada Lovelace") == 0);
+    ctx.shot("form-contact-gone");
+    ctx.advance(3200);
+    press(ctx, w - 50.0, 56.0);
+    check("a second save adds it as a new one", !p.get_adding() && id("Ada Lovelace") != 0);
+
+    // more places than fit, with long names
+    account("cloud.example.org", &[(long, true), ("Family", true), ("Football club", true), ("Work", true), ("", true), ("School", true), ("Neighbours", true)]);
+    p.invoke_form_start(0, "".into());
+    ctx.advance(600);
+    let last = p.get_form_books().row_data(2).unwrap();
+    p.set_form_book(last);
+    ctx.advance(300);
+    ctx.shot("form-long-book");
+    p.set_book_choosing(true);
+    ctx.advance(800);
+    ctx.shot("form-picker-many");
+    p.set_book_choosing(false);
+    p.set_adding(false);
+
+    // thousands
+    let names: Vec<String> = (0..2000).map(|i| format!("{}{} {i:04}", (b'A' + (i % 26) as u8) as char, ["nna", "oris", "mil"][i % 3])).collect();
+    let numbers: Vec<String> = (0..2000).map(|i| format!("+39 340 {i:07}")).collect();
+    let row: Vec<[(&str, &str); 1]> = numbers.iter().map(|n| [(n.as_str(), "mobile")]).collect();
+    let people: Vec<(&str, &[(&str, &str)])> = names.iter().zip(&row).map(|(n, r)| (n.as_str(), &r[..])).collect();
+    p.set_tab(0);
+    ctx.advance(400);
+    bring(&books[0], &people);
+    let t = std::time::Instant::now();
+    ctl_comm::push_phone(ui, &st.borrow());
+    println!("PHONE {} contacts, pushed again in {:.0} ms on this PC", p.get_contacts().row_count(), t.elapsed().as_secs_f64() * 1000.0);
+    let t = std::time::Instant::now();
+    p.set_tab(2);
+    ctx.advance(16);
+    println!("PHONE list opened in {:.0} ms on this PC", t.elapsed().as_secs_f64() * 1000.0);
+    let scroll = |ctx: &Ctx, by: f32| {
+        window.dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(cx + 100.0, top + 100.0), delta_x: 0.0, delta_y: by });
+        ctx.advance(300);
+    };
+    scroll(ctx, -30000.0);
+    ctx.shot("many-middle");
+    // a sync changes the list: it stays where it was
+    let under = |ctx: &Ctx| {
+        press(ctx, cx + 100.0, top + 200.0);
+        let name = p.get_sheet().name.to_string();
+        let open = p.get_sheet_open();
+        p.set_sheet_open(false);
+        ctx.advance(500);
+        if open { name } else { String::new() }
+    };
+    let before = under(ctx);
+    bring(&books[0], &[("Zz last", &[("+39 340 9", "mobile")])]);
+    ctx.advance(300);
+    check("the list stays when a contact comes at the end", !before.is_empty() && under(ctx) == before);
+    bring(&books[0], &[("Aaron first", &[("+39 340 8", "mobile")])]);
+    ctx.advance(300);
+    check("the list stays when a contact comes at the top", under(ctx) == before);
+    p.invoke_toggle_favorite(id("Zz last"));
+    ctx.advance(300);
+    check("the list stays when a star moves a contact", star("Zz last") && under(ctx) == before);
+    p.invoke_toggle_favorite(id("Zz last"));
+    ctx.advance(300);
+    check("and when the star goes", !star("Zz last") && under(ctx) == before);
+    ctx.shot("many-middle-synced");
+    (0..12).for_each(|_| scroll(ctx, -30000.0));
+    ctx.shot("many-end");
+    (0..12).for_each(|_| scroll(ctx, 30000.0));
+    ctx.shot("many-top");
+}
+
 fn main() {
     let out = std::env::args().nth(1).unwrap_or_else(|| "screens".into());
     std::fs::create_dir_all(&out).unwrap();
@@ -496,6 +746,18 @@ fn main() {
         tap(w - 60.0, h - 60.0);
         ctx.advance(800);
         ctx.shot("contacts-message-pick");
+        return;
+    }
+    // CHEIP_ONLY=phone: the contacts of an account in the Phone app
+    if std::env::var("CHEIP_ONLY").map(|v| v == "phone").unwrap_or(false) {
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        open("phone");
+        ctx.advance(900);
+        ui.global::<Phone>().set_tab(2);
+        ctx.advance(1200);
+        phone_account_shots(&mut ctx, &ui, &st);
         return;
     }
     // CHEIP_ONLY=vcf: Contacts > menu, a .vcf imported (the toast), the
