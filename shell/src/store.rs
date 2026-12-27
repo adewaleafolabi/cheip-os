@@ -1047,6 +1047,19 @@ impl Store {
         Removed { contacts, ..self.drop_account_cals(|c| c.account == id) }
     }
 
+    /// Calendar is switched off for the account: its calendars, events and
+    /// unsent changes leave the phone, never the server. For the caller as
+    /// `remove_account`, but the password stays
+    #[must_use = "the calcache files are the caller's to remove, and the user has to know what came back"]
+    pub fn calendars_off(&mut self, account: &str) -> Removed {
+        for a in self.data.accounts.iter_mut().filter(|a| a.id == account) {
+            a.cal = false;
+            a.last_sync = 0;
+            a.error.clear();
+        }
+        self.drop_account_cals(|c| c.account == account)
+    }
+
     /// Drops these calendars with their events and unsent changes. An
     /// event on its way to one of them from another calendar, or from the
     /// phone, goes back
@@ -1084,8 +1097,9 @@ impl Store {
     /// in their place
     #[must_use = "their calcache files are the caller's to remove"]
     pub fn set_account_cals(&mut self, account: &str, list: &[RemoteCal]) -> Vec<String> {
-        // the account may have been removed in the meantime
-        if list.is_empty() || !self.data.accounts.iter().any(|a| a.id == account) {
+        // the account may have been removed in the meantime, or its Calendar
+        // switched off
+        if list.is_empty() || !self.data.accounts.iter().any(|a| a.id == account && a.cal) {
             return Vec::new();
         }
         let used = self.data.account_cals.iter().filter_map(|c| c.id.rsplit_once("/c")?.1.parse().ok()).max().unwrap_or(0);
@@ -1960,7 +1974,7 @@ mod tests {
     fn remove_account_drops_its_data() {
         let mut s = with_account();
         s.add_event("2026-12-01", "09:00", "Mine");
-        assert_eq!(s.add_account(Account::default()), "a2");
+        assert_eq!(s.add_account(Account { cal: true, ..Default::default() }), "a2");
         let _ = s.set_account_cals("a2", &[remote("https://other.example/c/", "Other")]);
         let other = s.data.account_cals[1].id.clone();
         s.set_account_events("a1/c1", &[on_server("a", "2026-12-02", "10:00", "A")]);
@@ -1976,6 +1990,36 @@ mod tests {
         // end up in the wrong account
         let _ = s.remove_account("a2");
         assert_eq!(s.add_account(Account::default()), "a3");
+    }
+
+    #[test]
+    fn calendars_off_takes_only_the_calendars() {
+        let mut s = with_account();
+        let two = s.add_account(Account { cal: true, ..Default::default() });
+        let _ = s.set_account_cals(&two, &[remote("https://other.example/c/", "Other")]);
+        let other = s.data.account_cals.last().unwrap().id.clone();
+        s.data.accounts[0].contacts = true;
+        s.data.accounts[0].card_error = "No network".into();
+        (s.data.accounts[0].error, s.data.accounts[0].last_sync) = ("Busy".into(), 5);
+        s.set_account_events("a1/c1", &[on_server("1", "2027-03-10", "09:00", "Theirs")]);
+        // one of the phone's own on its way up, one that is there and was edited
+        let own = s.add_event("2027-03-11", "10:00", "Mine");
+        let e = s.data.events.iter_mut().find(|e| e.id == own).unwrap();
+        (e.cal, e.href) = ("a1/c1".into(), href("2"));
+        s.queue(Pending { own: true, ..put("2", "", "x", true) });
+        s.queue(put("1", "e", "y", false));
+        s.queue(Pending { cal: other, ..put("3", "e", "z", false) });
+
+        let gone = s.calendars_off("a1");
+        assert_eq!(gone.cals, ["a1/c1"], "the files that must go");
+        assert_eq!(gone.back.iter().map(|e| (e.id, e.cal.as_str())).collect::<Vec<_>>(), [(own, "")]);
+        assert_eq!(titles(&s), ["Mine"]);
+        let a = &s.data.accounts[0];
+        assert_eq!((a.cal, a.contacts, a.last_sync, a.error.as_str(), a.card_error.as_str()), (false, true, 0, "", "No network"));
+        assert_eq!(s.data.pending.iter().map(|p| p.body.as_str()).collect::<Vec<_>>(), ["z"], "nothing is sent for it, the other account's stays");
+        // a sync that still ran does not bring them back
+        assert!(s.set_account_cals("a1", &[remote(CAL, "Home")]).is_empty());
+        assert_eq!(s.data.account_cals.len(), 1);
     }
 
     #[test]
@@ -2015,7 +2059,7 @@ mod tests {
         assert!(d.account_cals[0].shown);
         let mut s = Store::memory(d);
         // and the numbers go on from what is there
-        assert_eq!(s.add_account(Account::default()), "a5");
+        assert_eq!(s.add_account(Account { cal: true, ..Default::default() }), "a5");
         let _ = s.set_account_cals("a5", &[remote(CAL, "Home")]);
         assert_eq!(s.data.account_cals[1].id, "a5/c8");
         s.queue(Pending { cal: "a5/c8".into(), ..put("a", "1", "A", false) });
@@ -2080,7 +2124,7 @@ mod tests {
     fn the_same_address_in_two_accounts() {
         // a shared calendar, seen by two people
         let mut s = with_account();
-        s.add_account(Account::default());
+        s.add_account(Account { cal: true, ..Default::default() });
         let _ = s.set_account_cals("a2", &[remote(CAL, "Home")]);
         assert_eq!(s.data.account_cals[1].id, "a2/c2");
         let list = [on_server("a", "2026-12-02", "10:00", "A")];
@@ -2150,7 +2194,7 @@ mod tests {
         assert!(s.data.events.is_empty() && s.data.pending.is_empty() && s.data.cal_links.is_empty());
         assert!(s.data.accounts.is_empty() && s.data.account_cals.is_empty());
         // the numbers go on
-        assert_eq!(s.add_account(Account::default()), "a2");
+        assert_eq!(s.add_account(Account { cal: true, ..Default::default() }), "a2");
         let _ = s.set_account_cals("a2", &[remote(CAL, "Home")]);
         assert_eq!(s.data.account_cals[0].id, "a2/c2");
         s.queue(Pending { cal: "a2/c2".into(), ..put("a", "1", "A", false) });

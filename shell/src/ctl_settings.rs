@@ -403,10 +403,10 @@ fn credit_rows() -> Vec<SRow> {
     }
     v
 }
-/// Accounts sync under Calendar's Network permission: said where they are
-/// when it is off
-fn calendar_net_off() -> Option<SRow> {
-    (!crate::perms::allowed("calendar", "net")).then(|| note("The Network permission is off for Calendar in Settings > Apps"))
+/// Accounts sync under the Network permission of Calendar and Phone: said
+/// where they are when it is off
+fn accounts_net_off() -> Option<SRow> {
+    crate::ctl_accounts::net_off().map(|t| own(8, "", &t, "", "".into(), ""))
 }
 fn note(t: &str) -> SRow {
     row(8, "", t, "", "".into(), false, 0.0)
@@ -805,8 +805,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 own(1, &format!("nav:account:{}", a.id), &a.label, &if failed { a.user.clone() } else { format!("{}\n{status}", a.user) }, i.get_account_f(), if failed { &status } else { "" })
             }).collect();
             v.push(act("act:accadd", "Add account", "", i.get_plus()));
-            v.push(note("Calendars on Fastmail, iCloud, Nextcloud and other servers with CalDAV. Their events show in the Calendar app"));
-            v.extend(calendar_net_off());
+            v.push(note("Calendars and contacts on Fastmail, iCloud, Nextcloud and other servers with CalDAV and CardDAV"));
+            v.extend(accounts_net_off());
             ("Accounts".into(), v)
         }
         p if p.starts_with("account:") => {
@@ -815,22 +815,37 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 return ("Accounts".into(), vec![note("This account is no longer there")]);
             };
             let (status, failed) = crate::ctl_accounts::shown_status(a, chrono::Local::now());
-            let mut v = vec![
-                own(3, "", &tr("Username"), &a.user, "".into(), ""),
-                own(3, "", &tr("Server"), &a.server, "".into(), ""),
-                if failed { own(3, "", &tr("Status"), "", "".into(), &status) } else { own(3, "", &tr("Status"), &status, "".into(), "") },
+            // what it is used for comes first: right after it was added this
+            // says what was found. `value`: the wheel turns beside the switch
+            let mut v: Vec<SRow> = crate::ctl_accounts::shown_switches(a).into_iter().map(|p| SRow { on: p.on, value: f32::from(u8::from(p.looking)), ..own(2, &p.key, &p.name, &p.note, "".into(), &p.fault) }).collect();
+            // not twice, when a switch says it already
+            let off = accounts_net_off().filter(|n| v.iter().all(|r| r.subtitle != n.title));
+            v.extend(off);
+            v.push(h("Sync"));
+            v.push(if failed { own(3, "", &tr("Status"), "", "".into(), &status) } else { own(3, "", &tr("Status"), &status, "".into(), "") });
+            // used for nothing: nothing to sync
+            if a.cal || a.contacts {
                 // `on`: the wheel turns
-                SRow { on: crate::ctl_caldav::syncing(id), ..act(&format!("{}{id}", crate::ctl_accounts::SYNC), "Sync now", "", i.get_sync()) },
-            ];
-            v.extend(calendar_net_off());
-            let cals: Vec<SRow> = st.store.data.account_cals.iter().filter(|c| c.account == id).map(|c| own(3, "", &c.name, &if c.writable { String::new() } else { tr("Read only") }, i.get_calendar(), "")).collect();
+                v.push(SRow { on: crate::ctl_caldav::syncing(id), ..act(&format!("{}{id}", crate::ctl_accounts::SYNC), "Sync now", "", i.get_sync()) });
+            }
+            let cals: Vec<SRow> = st.store.data.account_cals.iter().filter(|c| c.account == id).map(|c| own(3, "", &crate::calview::name(c), &if c.writable { String::new() } else { tr("Read only") }, i.get_calendar(), "")).collect();
             if !cals.is_empty() {
                 v.push(h("Calendars"));
                 v.extend(cals);
             }
+            let (books, choose) = crate::ctl_accounts::books(&st.store.data, id);
+            if !books.is_empty() {
+                v.push(h("Address books"));
+                v.extend(books.into_iter().map(|(book, name, readonly, shown)| {
+                    let (kind, key) = if choose { (2, format!("{}{book}", crate::ctl_accounts::BOOK)) } else { (3, String::new()) };
+                    SRow { on: shown, ..own(kind, &key, &name, &if readonly { tr("Read only") } else { String::new() }, i.get_users(), "") }
+                }));
+            }
             v.push(h("Account"));
+            v.push(own(3, "", &tr("Username"), &a.user, "".into(), ""));
+            v.push(own(3, "", &tr("Server"), &a.server, "".into(), ""));
             v.push(act(&format!("{}{id}", crate::ctl_accounts::PASS), "Change password", "", i.get_password()));
-            v.push(danger(&format!("{}{id}", crate::ctl_accounts::REMOVE), &tr("Remove account"), &tr("Its events leave this phone")));
+            v.push(danger(&format!("{}{id}", crate::ctl_accounts::REMOVE), &tr("Remove account"), &crate::ctl_accounts::leaves(a.cal, a.contacts)));
             (a.label.clone(), v)
         }
         "location" => ("Location".into(), vec![
@@ -1175,6 +1190,11 @@ pub fn refresh_accounts(ui: &AppWindow) {
     }
 }
 
+/// Is this account's page the open one?
+pub fn account_open(id: &str) -> bool {
+    STACK.with(|s| s.borrow().last().and_then(|p| p.strip_prefix("account:")) == Some(id))
+}
+
 /// An account was removed: its page goes with it
 pub fn account_gone(ui: &AppWindow, st: &State, id: &str) {
     STACK.with(|s| s.borrow_mut().retain(|p| p.strip_prefix("account:") != Some(id)));
@@ -1208,7 +1228,7 @@ const CUSTOM_INDEX: [(&str, &str, &str); 11] = [
     ("update", "System update", "ota version update upgrade"),
     ("style", "Wallpaper & home", "labels names widget home theme dark light colors colour icons wallpaper grid background"),
     ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures hardware keys sleep rotate rotation night frame rate fps refresh hz smooth"),
-    ("accounts", "Accounts", "calendar calendars caldav sync account server email login password fastmail icloud nextcloud"),
+    ("accounts", "Accounts", "calendar calendars caldav contacts carddav address book sync account server email login password fastmail icloud nextcloud"),
     ("datetime", "Date & time", "clock time zone date hour"),
     ("keyboard", "Keyboard", "typing vibration popup keys input"),
 ];
@@ -1574,6 +1594,11 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::ctl_accounts::open_change(&ui, &s, id);
         } else if let Some(id) = key.strip_prefix(crate::ctl_accounts::REMOVE) {
             crate::ctl_accounts::ask_remove(&ui, &s, id);
+        } else if let Some(rest) = key.strip_prefix(crate::ctl_accounts::OFF) {
+            drop(s);
+            if let Some(st) = shared() {
+                crate::ctl_accounts::off_confirmed(&ui, &st, rest);
+            }
         } else if key == "act:devname" {
             let g = ui.global::<Settings>();
             g.set_name_title(crate::i18n::tr("Device name").into());
@@ -1714,7 +1739,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     s.on_row_toggled(|key, on| {
         let Some(ui) = crate::controller::ui_handle() else { return };
         let key = key.to_string();
-        if let Some(id) = key.strip_prefix("t:") {
+        if shared().is_some_and(|st| crate::ctl_accounts::toggled(&ui, &st, &key, on)) {
+            // a part or an address book of an account
+        } else if let Some(id) = key.strip_prefix("t:") {
             ui.global::<Sys>().invoke_toggle(id.into());
         } else if let Some(id) = key.strip_prefix("n:") {
             // notifications of one app: the same list the app's own options use

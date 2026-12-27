@@ -254,7 +254,7 @@ impl Turns {
 }
 
 /// Is the account used for this?
-fn is_on(a: &Account, part: Part) -> bool {
+pub fn is_on(a: &Account, part: Part) -> bool {
     match part {
         Part::Calendar => a.cal,
         Part::Contacts => a.contacts,
@@ -280,7 +280,7 @@ fn allowed(part: Part) -> bool {
     !(part == Part::Calendar && controller::removed("calendar")) && permitted(part)
 }
 
-fn permitted(part: Part) -> bool {
+pub fn permitted(part: Part) -> bool {
     let app = match part {
         Part::Calendar => "calendar",
         Part::Contacts => "phone",
@@ -289,7 +289,7 @@ fn permitted(part: Part) -> bool {
 }
 
 /// What to say when these may not use the network
-fn no_perm(parts: &[Part]) -> String {
+pub fn no_perm(parts: &[Part]) -> String {
     match (parts.contains(&Part::Calendar), parts.contains(&Part::Contacts)) {
         (true, true) => tr("The Network permission is off for Calendar and Phone in Settings > Apps"),
         (false, true) => tr("The Network permission is off for Phone in Settings > Apps"),
@@ -297,7 +297,7 @@ fn no_perm(parts: &[Part]) -> String {
     }
 }
 
-fn no_pass() -> String {
+pub fn no_pass() -> String {
     tr("Enter the password again: Settings > Accounts > Change password")
 }
 
@@ -507,7 +507,7 @@ fn ask_pass(s: &mut Store, ids: &[String]) -> bool {
 }
 
 /// What an account is called in a message
-fn called(a: &Account) -> &str {
+pub fn called(a: &Account) -> &str {
     if a.label.is_empty() { &a.user } else { &a.label }
 }
 
@@ -556,6 +556,12 @@ pub fn sync_account(st: &Shared, account: &str, loud: bool) {
 /// Its calendars only, now. Call it with the state free
 pub fn sync_calendars(st: &Shared, account: &str) {
     start(st, vec![(account.into(), Part::Calendar)], By::Itself, true);
+}
+
+/// Its contacts only, now. `asked`: the user just switched them on, so it
+/// does not wait after an old failure. Call it with the state free
+pub fn sync_books(st: &Shared, account: &str, asked: bool) {
+    start(st, vec![(account.into(), Part::Contacts)], if asked { By::User } else { By::Itself }, true);
 }
 
 /// The user's "Sync now": a part that syncs already does not do it twice, and
@@ -787,11 +793,7 @@ impl Job {
     /// The server of this part: the password goes to its site only
     fn http(&self) -> Basic {
         let a = &self.account;
-        let site = match self.part {
-            Part::Calendar => calsync::server_url(&a.server),
-            Part::Contacts => crate::accounts::card_url(a),
-        };
-        Basic::new(a.user.clone(), self.pass.clone(), site)
+        Basic::new(a.user.clone(), self.pass.clone(), site(a, self.part))
     }
     fn sync(&self, http: &dyn Http, desk: &impl Desk) -> Outcome {
         let now = Local::now();
@@ -802,11 +804,27 @@ impl Job {
     }
 }
 
+/// Where this part of an account is. The check before a change asks the same
+/// place as the sync after it
+fn site(a: &Account, part: Part) -> String {
+    match part {
+        Part::Calendar => calsync::server_url(&a.server),
+        Part::Contacts => crate::accounts::card_url(a),
+    }
+}
+
 /// The jobs for `ids`, calendars first: a big address book must not keep
 /// them waiting
 fn line_up(with: Vec<(Account, String)>, ids: &[Turn]) -> Vec<Job> {
     let of = |part| with.iter().map(move |(a, pass)| Job { account: a.clone(), part, pass: pass.clone() });
     PARTS.into_iter().flat_map(of).filter(|j| ids.contains(&j.turn())).collect()
+}
+
+pub fn part_name(part: Part) -> String {
+    match part {
+        Part::Calendar => tr("Calendar"),
+        Part::Contacts => tr("Contacts"),
+    }
 }
 
 /// What to say of an account when its last part is done and these failed. The
@@ -817,13 +835,7 @@ fn failed_text(a: &Account, went: &[(Part, String)]) -> Vec<String> {
         _ if !(a.cal && a.contacts) => went.iter().map(|(_, e)| format!("{}: {e}", called(a))).collect(),
         _ => went
             .iter()
-            .map(|(part, e)| {
-                let name = match part {
-                    Part::Calendar => tr("Calendar"),
-                    Part::Contacts => tr("Contacts"),
-                };
-                format!("{} ({name}): {e}", called(a))
-            })
+            .map(|(part, e)| format!("{} ({}): {e}", called(a), part_name(*part)))
             .collect(),
     }
 }
@@ -931,6 +943,7 @@ impl Drop for End {
 /// What a server has for an account. A part that was not found, did not take
 /// the password or may not use the network says why; one that `check` was not
 /// asked for has an empty error
+#[derive(Debug, Clone)]
 pub struct Checked {
     pub calendars: Result<Found, String>,
     /// `Found::calendars` holds the address books
@@ -938,6 +951,12 @@ pub struct Checked {
 }
 
 impl Checked {
+    pub fn of(&self, part: Part) -> &Result<Found, String> {
+        match part {
+            Part::Calendar => &self.calendars,
+            Part::Contacts => &self.books,
+        }
+    }
     /// Did a server take the password? The error is that of `part`
     pub fn took(self, part: Part) -> Result<Found, String> {
         let (one, other) = match part {
@@ -952,23 +971,31 @@ impl Checked {
 /// password, each with the permission of its own app. `done` is called on the
 /// interface thread; its error is for all: a wrong password, no network, no
 /// permission. That only the contacts refuse a password is in `books`.
-/// Keep `calsync::server_url(&server)` as the account's server, and
-/// `accounts::card_server` as the one of its contacts
-pub fn check(server: String, user: String, pass: String, parts: Vec<Part>, done: impl FnOnce(Result<Checked, String>) + Send + 'static) {
+/// Of an account that is not there yet, `a` has the user and the server
+pub fn check(a: Account, pass: String, parts: Vec<Part>, done: impl FnOnce(Result<Checked, String>) + Send + 'static) {
     crate::bg(move || {
-        let site = calsync::server_url(&server);
-        let cards = crate::accounts::card_server(&user, &server);
-        let r = look_for(&parts, permitted, site == cards, |part| match part {
-            Part::Calendar => find(part, &site, &user, &pass),
-            Part::Contacts => find(part, &cards, &user, &pass),
-        });
+        let r = look_at(&a, &parts, permitted, |part, site| find(part, site, &a.user, &pass));
         let _ = slint::invoke_from_event_loop(move || done(r));
     });
 }
 
+/// `look_for`, each part where this account has it
+fn look_at(a: &Account, parts: &[Part], may: impl Fn(Part) -> bool, find: impl Fn(Part, &str) -> Result<Found, DavError>) -> Result<Checked, String> {
+    let one_server = site(a, Part::Calendar) == site(a, Part::Contacts);
+    look_for(parts, may, one_server, |part| find(part, &site(a, part)))
+}
+
+/// What to say when a server has nothing for this part
+pub fn none_found(part: Part) -> String {
+    match part {
+        Part::Calendar => calsync::error_text(&DavError::NotFound),
+        Part::Contacts => tr("No contacts found at this address"),
+    }
+}
+
 /// Asks for these parts, one after the other. Not for the contacts when the
-/// calendars did not take the password, nor (`one_server`) where nobody answers: it would take as long
-/// once more
+/// calendars did not take the password, nor (`one_server`) where nobody
+/// answers: it would take as long once more
 fn look_for(parts: &[Part], may: impl Fn(Part) -> bool, one_server: bool, find: impl Fn(Part) -> Result<Found, DavError>) -> Result<Checked, String> {
     if !parts.iter().any(|p| may(*p)) {
         return Err(no_perm(parts));
@@ -991,7 +1018,7 @@ fn look_for(parts: &[Part], may: impl Fn(Part) -> bool, one_server: bool, find: 
     let mut take = |part| match got.iter().position(|g| g.0 == part).map(|i| got.swap_remove(i).1) {
         None if parts.contains(&part) => Err(no_perm(&[part])),
         None => Err(String::new()),
-        Some(Err(DavError::NotFound)) if part == Part::Contacts => Err(tr("No contacts found at this address")),
+        Some(Err(DavError::NotFound)) => Err(none_found(part)),
         Some(r) => r.map_err(|e| calsync::error_text(&e)),
     };
     Ok(Checked { calendars: take(Part::Calendar), books: take(Part::Contacts) })
@@ -2025,6 +2052,27 @@ mod tests {
                 let seen = spy.seen.into_inner().unwrap();
                 assert!(seen.len() >= 2 && seen.iter().all(|(url, pass)| *pass && url.starts_with(&format!("https://{host}/"))), "{part:?} {seen:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_check_asks_where_the_sync_does() {
+        let own = "https://dav.example.test/";
+        for (card_server, host) in [(" https://cards.example.test/ ", "https://cards.example.test/"), ("  ", own), ("", own)] {
+            let a = Account { user: "ada".into(), server: own.into(), card_server: card_server.into(), contacts: true, ..Default::default() };
+            let seen = RefCell::new(Vec::new());
+            let r = look_at(&a, &[Part::Contacts], |_| true, |part, site| {
+                assert_eq!(part, Part::Contacts);
+                let spy = Spy { http: Basic::new(a.user.clone(), "p".into(), site.into()), seen: Mutex::default() };
+                let found = crate::caldav::discover_books(&spy, site);
+                seen.borrow_mut().extend(spy.seen.into_inner().unwrap());
+                found
+            });
+            assert!(r.is_ok_and(|c| c.books.is_err()));
+            let seen = seen.into_inner();
+            assert!(!seen.is_empty() && seen.iter().all(|(url, pass)| *pass && url.starts_with(host)), "{seen:?}");
+            let job = Job { account: a.clone(), part: Part::Contacts, pass: "p".into() };
+            assert_eq!(crate::dav::Http::site(&job.http()).as_deref(), Some(site(&a, Part::Contacts).as_str()));
         }
     }
 

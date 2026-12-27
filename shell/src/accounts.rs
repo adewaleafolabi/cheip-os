@@ -74,7 +74,7 @@ pub fn card_server(user: &str, server: &str) -> String {
 
 /// Where the contacts of this account are: as kept, or by its server
 pub fn card_url(a: &crate::store::Account) -> String {
-    if a.card_server.is_empty() { card_server(&a.user, &a.server) } else { crate::calsync::server_url(&a.card_server) }
+    if a.card_server.trim().is_empty() { card_server(&a.user, &a.server) } else { crate::calsync::server_url(&a.card_server) }
 }
 
 #[cfg(test)]

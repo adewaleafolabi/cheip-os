@@ -73,10 +73,12 @@ component GenRow inherits GroupItem {
     }
     if root.item.glyph != "": Icon { x: 18px; d: root.item.glyph; size: 24px; tint: root.item.kind == 7 ? Theme.error : Theme.on-surface-variant; y: root.item.kind == 4 ? 16px : (parent.height - 24px) / 2; }
     property <length> tx: root.item.glyph != "" ? 58px : 20px;
+    // a switch that waits for a server (its value): the wheel is beside it
+    property <bool> waits: root.item.kind == 2 && root.item.value > 0;
     gl := VerticalLayout {
         visible: root.item.kind != 8;
         x: root.tx; y: root.item.kind == 4 ? 12px : 0px; height: root.item.kind == 4 ? 32px : parent.height;
-        width: parent.width - root.tx - (root.item.kind == 2 || root.item.kind == 5 || root.item.kind == 9 ? 76px : 16px);
+        width: parent.width - root.tx - (root.waits ? 116px : root.item.kind == 2 || root.item.kind == 5 || root.item.kind == 9 ? 76px : 16px);
         alignment: center; spacing: 2px;
         Text { text: root.item.title; color: root.item.kind == 7 ? Theme.error : root.item.kind == 9 ? Theme.on-surface.with-alpha(0.45) : Theme.on-surface; font-family: Theme.body; font-size: 17px; wrap: root.item.kind == 4 ? no-wrap : word-wrap; overflow: elide; }
         // kind 9: a feature this device can't do yet, the reason under it
@@ -85,7 +87,7 @@ component GenRow inherits GroupItem {
     }
     // applying, or an action that goes on by itself (kind 6, on): a turning
     // wheel at the end of the row
-    if (root.item.key != "" && root.item.key == Settings.busy-key) || (root.item.kind == 6 && root.item.on): Rectangle {
+    if (root.item.key != "" && root.item.key == Settings.busy-key) || (root.item.kind == 6 && root.item.on) || root.waits: Rectangle {
         x: parent.width - (root.item.kind == 2 ? 104px : 44px); y: root.item.kind == 4 ? 14px : (parent.height - 26px) / 2;
         width: 26px; height: 26px;
         CheipLoader { size: 22px; }
@@ -315,10 +317,13 @@ component Dialog inherits Rectangle {
 
 component DialogTitle inherits Text {
     color: Theme.on-surface; font-family: Theme.display; font-size: 22px; font-weight: 500; wrap: word-wrap;
+    // a long name in one word breaks: it must not make the dialog wider
+    min-width: 0px;
 }
 
 component DialogText inherits Text {
     color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px; wrap: word-wrap;
+    min-width: 0px;
 }
 
 // A dialog that asks a server something: what went wrong is under the title
@@ -353,7 +358,7 @@ component AccountButtons inherits HorizontalLayout {
     if !Settings.acc-checking: PillButton { label: root.label; solid: true; clicked => { root.go(); root.fresh = Settings.acc-checking; } }
 }
 
-// Adding a calendar account. It lives only while it is open, and so does
+// Adding an account. It lives only while it is open, and so does
 // the password in it
 component AccountForm inherits AccountSheet {
     property <string> user;
@@ -403,21 +408,6 @@ component PasswordForm inherits AccountSheet {
     }
     if root.hint != "": DialogText { text: root.hint; }
     AccountButtons { label: @tr("Save"); go => { root.save(); } }
-}
-
-// ...and the calendars found in it
-component AccountAdded inherits Dialog {
-    DialogTitle { text: @tr("Account added"); }
-    DialogText { text: @tr("Its events show in the Calendar app after the first sync. Calendars found:"); }
-    for c in Settings.acc-found: HorizontalLayout {
-        spacing: 12px;
-        Icon { d: Icons.calendar; size: 22px; tint: Theme.primary; }
-        Text { text: c; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; color: Theme.on-surface; font-family: Theme.body; font-size: 16px; }
-    }
-    HorizontalLayout {
-        alignment: end;
-        PillButton { label: @tr("Done"); solid: true; clicked => { Settings.acc-close(); } }
-    }
 }
 
 export component SettingsApp inherits Rectangle {
@@ -516,7 +506,7 @@ export component SettingsApp inherits Rectangle {
                     MainRow { current: root.wide && root.entry == "a11y"; last: true; icon: Icons.a11y; hue: 2; label: @tr("Accessibility"); detail: @tr("Remove animations"); clicked => { root.entry = "a11y"; Settings.open-page("a11y"); } }
                     Rectangle { height: 14px; }
                     MainRow { current: root.wide && root.entry == "security"; first: true; icon: Icons.lock-f; hue: 0; label: @tr("Security & lock screen"); detail: @tr("PIN, pattern, lock screen shortcuts"); clicked => { root.entry = "security"; Settings.open-page("security"); } }
-                    MainRow { current: root.wide && root.entry == "accounts"; icon: Icons.account-f; hue: 0; label: @tr("Accounts"); detail: @tr("Calendars on a server"); clicked => { root.entry = "accounts"; Settings.open-page("accounts"); } }
+                    MainRow { current: root.wide && root.entry == "accounts"; icon: Icons.account-f; hue: 0; label: @tr("Accounts"); detail: @tr("Calendars and contacts on a server"); clicked => { root.entry = "accounts"; Settings.open-page("accounts"); } }
                     MainRow { current: root.wide && root.entry == "location"; last: true; icon: Icons.location-f; hue: 0; label: @tr("Location"); detail: @tr("GPS"); clicked => { root.entry = "location"; Settings.open-page("location"); } }
                     Rectangle { height: 14px; }
                     MainRow { current: root.wide && root.entry == "android"; first: true; icon: Icons.android-f; hue: 1; label: @tr("Android apps"); detail: Sys.android-phase == "download" ? @tr("Downloading") : Sys.android-phase == "setup" ? @tr("Setting up") : Sys.android-phase == "starting" ? @tr("Starting") : Sys.android-running ? @tr("Running") : Sys.android-ready ? @tr("Suspended") : @tr("Not set up"); clicked => { root.entry = "android"; Settings.open-page("android"); } }
@@ -1337,17 +1327,18 @@ export component SettingsApp inherits Rectangle {
             init => { nf.focus-it(); nf.select-all-text(); }
         }
     }
-    if Settings.acc-open && Settings.acc-change-id == "" && Settings.acc-found.length == 0: AccountForm { }
+    if Settings.acc-open && Settings.acc-change-id == "": AccountForm { }
     if Settings.acc-open && Settings.acc-change-id != "": PasswordForm { }
-    if Settings.acc-open && Settings.acc-found.length > 0: AccountAdded { }
-    // An account goes: what is lost with it
+    // An account goes, or (acc-change-id: it stays) a part of it is switched
+    // off: what is lost with it
     if Settings.acc-ask-id != "": Dialog {
         DialogTitle { text: Settings.acc-ask-title; }
         DialogText { text: Settings.acc-ask-text; }
         HorizontalLayout {
             spacing: 8px; alignment: end;
             PillButton { label: @tr("Cancel"); clicked => { Settings.acc-close(); } }
-            PillButton { label: @tr("Remove"); danger: true; clicked => { Settings.remove-account(Settings.acc-ask-id); } }
+            if Settings.acc-change-id == "": PillButton { label: @tr("Remove"); danger: true; clicked => { Settings.remove-account(Settings.acc-ask-id); } }
+            if Settings.acc-change-id != "": PillButton { label: @tr("Turn off"); danger: true; clicked => { Settings.row-clicked(Settings.acc-ask-id); } }
         }
     }
     // Choice sheet: the options of a list row, the current one marked

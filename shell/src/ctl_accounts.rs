@@ -1,5 +1,5 @@
-//! Settings > Accounts: adding, syncing and removing a calendar account
-//! (CalDAV). The rows of its pages are in `ctl_settings::build`.
+//! Settings > Accounts: adding, syncing and removing an account, and what it
+//! is used for (CalDAV, CardDAV). The rows of its pages are in `ctl_settings::build`.
 //!
 //! An account is added only after its server let us in, and only when its
 //! password got into the vault. The password goes from the field to the
@@ -8,12 +8,13 @@
 use chrono::{DateTime, Local};
 use slint::ComponentHandle;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use crate::caldav::Found;
 use crate::controller::{self, Shared, State};
-use crate::ctl_caldav::{self, tell, Part, PARTS};
+use crate::ctl_caldav::{self, tell, Checked, Part, PARTS};
 use crate::i18n::{tr, trf};
-use crate::store::{Account, Data, Event, Store};
+use crate::store::{Account, Data, Event, Removed, Store};
 use crate::{accounts, calsync, AppWindow, Settings, Shell};
 
 /// The key of an account's "Sync now" row, before its id
@@ -22,6 +23,30 @@ pub const SYNC: &str = "act:accsync:";
 pub const PASS: &str = "act:accpass:";
 /// ...and of "Remove account"
 pub const REMOVE: &str = "act:accask:";
+/// The question's "Turn off", before the part and the account's id
+pub const OFF: &str = "act:accoff:";
+/// The switch of a part, before the same
+const PART: &str = "acc:part:";
+/// ...and that of an address book, before its id
+pub const BOOK: &str = "acc:book:";
+
+/// A part of an account in the key of a row
+fn key_of(what: &str, part: Part, id: &str) -> String {
+    let part = match part {
+        Part::Calendar => "calendar",
+        Part::Contacts => "contacts",
+    };
+    format!("{what}{part}:{id}")
+}
+
+/// `key_of` without its start
+fn read_key(rest: &str) -> Option<(Part, &str)> {
+    match rest.split_once(':')? {
+        ("calendar", id) => Some((Part::Calendar, id)),
+        ("contacts", id) => Some((Part::Contacts, id)),
+        _ => None,
+    }
+}
 
 /// What was typed, cleaned. Without the password: it must not end up in a
 /// message or in the store by way of this
@@ -71,8 +96,96 @@ impl Checks {
     }
 }
 
+/// The one look for a part that is being switched on
+#[derive(Default)]
+struct Looks {
+    last: u64,
+    running: Option<(u64, (String, Part))>,
+}
+
+impl Looks {
+    /// None: one is running
+    fn start(&mut self, id: &str, part: Part) -> Option<u64> {
+        if self.running.is_some() {
+            return None;
+        }
+        self.last += 1;
+        self.running = Some((self.last, (id.into(), part)));
+        Some(self.last)
+    }
+    fn on(&self, id: &str, part: Part) -> bool {
+        self.running.as_ref().is_some_and(|(_, w)| w.0 == id && w.1 == part)
+    }
+    /// Switched off again, or the account goes
+    fn cancel(&mut self, id: &str) {
+        self.running.take_if(|(_, w)| w.0 == id);
+    }
+    /// The answer to `n` is here: what it was for, None when it is not wanted
+    /// any more
+    fn finish(&mut self, n: u64) -> Option<(String, Part)> {
+        self.running.take_if(|r| r.0 == n).map(|r| r.1)
+    }
+}
+
 thread_local! {
     static CHECKS: RefCell<Checks> = RefCell::default();
+    static LOOKS: RefCell<Looks> = RefCell::default();
+    /// Why a part did not go on: told under its switch until the page is left
+    static WHY: RefCell<BTreeMap<(String, Part), String>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// A part's switch on the account's page
+pub struct PartSwitch {
+    pub key: String,
+    pub name: String,
+    pub on: bool,
+    /// The wheel turns: it is being looked for
+    pub looking: bool,
+    /// Under the name
+    pub note: String,
+    /// ...in red
+    pub fault: String,
+}
+
+/// The switches of an account. `gone`: the Calendar app is not there
+fn switches(a: &Account, gone: bool) -> Vec<PartSwitch> {
+    PARTS
+        .into_iter()
+        .map(|part| {
+            let looking = LOOKS.with(|l| l.borrow().on(&a.id, part));
+            let why = WHY.with(|w| w.borrow().get(&(a.id.clone(), part)).cloned()).unwrap_or_default();
+            // nothing wrong with these: there is none, or it may not look
+            let plain = why == ctl_caldav::none_found(part) || why == ctl_caldav::no_perm(&[part]);
+            let (note, fault) = match part {
+                _ if looking && part == Part::Calendar => (tr("Looking for calendars…"), String::new()),
+                _ if looking => (tr("Looking for contacts…"), String::new()),
+                Part::Calendar if gone && why.is_empty() => (tr("Calendar is not installed"), String::new()),
+                _ if plain => (why, String::new()),
+                _ => (String::new(), why),
+            };
+            PartSwitch { key: key_of(PART, part, &a.id), name: ctl_caldav::part_name(part), on: looking || ctl_caldav::is_on(a, part), looking, note, fault }
+        })
+        .collect()
+}
+
+pub fn shown_switches(a: &Account) -> Vec<PartSwitch> {
+    switches(a, controller::removed("calendar"))
+}
+
+/// An account's address books on its page: (id, name, read only, shown), and
+/// whether they have switches. One alone needs none, unless it is hidden
+pub fn books(d: &Data, id: &str) -> (Vec<(String, String, bool, bool)>, bool) {
+    // the server may have no name for it
+    let name = |n: &str| if n.trim().is_empty() { tr("Contacts") } else { n.to_string() };
+    let all: Vec<_> = d.books.iter().filter(|b| b.account == id).map(|b| (b.id.clone(), name(&b.name), !b.writable, b.shown)).collect();
+    let choose = all.len() > 1 || all.iter().any(|b| !b.3);
+    (all, choose)
+}
+
+/// The parts that may not use the network: said where they are switched
+pub fn net_off() -> Option<String> {
+    let off: Vec<Part> = PARTS.into_iter().filter(|p| !ctl_caldav::permitted(*p)).collect();
+    (!off.is_empty()).then(|| ctl_caldav::no_perm(&off))
 }
 
 /// The server as typed, as the address to keep: https://, with no name,
@@ -136,14 +249,15 @@ fn label(user: &str, server: &str) -> String {
     }
 }
 
-/// Puts an account the server took into the store. `set_pass` keeps its
-/// password under the id it is given; if it cannot, nothing is kept. Gives
-/// the id, and the calendars whose old files must go before the first sync.
-/// The caller saves
-fn keep(s: &mut Store, f: &Form, found: &Found, set_pass: impl FnOnce(&str) -> bool) -> Result<(String, Vec<String>), Refused> {
+/// Puts an account the server took into the store, with what was found on.
+/// `set_pass` keeps its password under the id it is given; if it cannot,
+/// nothing is kept. Gives the id, and the calendars whose old files must go
+/// before the first sync. The caller saves (`save_all`)
+fn keep(s: &mut Store, f: &Form, found: &Checked, set_pass: impl FnOnce(&str) -> bool) -> Result<(String, Vec<String>), Refused> {
+    let there: Vec<(Part, &Found)> = PARTS.into_iter().filter_map(|p| Some((p, found.of(p).as_ref().ok()?))).collect();
     // the server's own name for the user tells it too, typed another way
     let place = |p: &str| p.trim_end_matches('/').to_string();
-    let same = |a: &Account| !a.principal.is_empty() && place(&a.principal) == place(&found.principal);
+    let same = |a: &Account| !a.principal.is_empty() && there.iter().any(|(_, f)| place(&a.principal) == place(&f.principal));
     if is_known(&s.data.accounts, &f.server, &f.user) || s.data.accounts.iter().any(same) {
         return Err(Refused::Known);
     }
@@ -152,18 +266,88 @@ fn keep(s: &mut Store, f: &Form, found: &Found, set_pass: impl FnOnce(&str) -> b
         label: label(&f.user, &f.server),
         user: f.user.clone(),
         server: f.server.clone(),
-        principal: found.principal.clone(),
-        home: found.home.clone(),
-        cal: true,
         ..Default::default()
     });
     if !set_pass(&id) {
-        // it has no calendars yet: nothing to clean up after it
+        // it has nothing yet: nothing to clean up after it
         let _ = s.remove_account(&id);
         return Err(Refused::Password);
     }
-    let new = s.set_account_cals(&id, &found.calendars);
+    let new = there.into_iter().flat_map(|(part, f)| turn_on(s, &id, part, f)).collect();
     Ok((id, new))
+}
+
+/// This part of the account is on from now, with what was found for it. Its
+/// first sync brings the rest. Gives the calendars whose old files must go
+/// before that. The caller saves (`save_all`)
+fn turn_on(s: &mut Store, id: &str, part: Part, found: &Found) -> Vec<String> {
+    let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id) else { return Vec::new() };
+    if part == Part::Calendar || a.principal.is_empty() {
+        a.principal = found.principal.clone();
+    }
+    match part {
+        Part::Calendar => {
+            (a.cal, a.home, a.last_sync) = (true, found.home.clone(), 0);
+            a.error.clear();
+            s.set_account_cals(id, &found.calendars)
+        }
+        Part::Contacts => {
+            (a.contacts, a.card_home, a.card_sync) = (true, found.home.clone(), 0);
+            a.card_error.clear();
+            s.set_books(id, &found.calendars);
+            Vec::new()
+        }
+    }
+}
+
+/// This part of the account is off from now: its data leaves the phone, and
+/// nothing is sent to the server for it. The caller saves (`save_all`)
+fn turn_off(s: &mut Store, id: &str, part: Part) -> Removed {
+    // a missing password is said once, on one part: it is still missing
+    if let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id) {
+        let ask = ctl_caldav::no_pass();
+        match part {
+            Part::Calendar if a.contacts && a.error == ask => a.card_error = ask,
+            Part::Contacts if a.cal && a.card_error == ask => a.error = ask,
+            _ => {}
+        }
+    }
+    match part {
+        Part::Calendar => s.calendars_off(id),
+        Part::Contacts => Removed { contacts: s.contacts_off(id), ..Default::default() },
+    }
+}
+
+/// What a look for a part that was switched on came to
+#[derive(Debug, PartialEq)]
+enum Looked {
+    /// The account is gone, or the switch is off again
+    Late,
+    /// On, with the calendars whose old files must go first
+    On(Vec<String>),
+    /// It stays off, and why
+    Off(String),
+}
+
+/// `was`: what `Looks::finish` gave for it. The caller saves (`save_all`)
+fn look_answered(s: &mut Store, was: Option<&(String, Part)>, r: Result<Found, String>) -> Looked {
+    let Some((id, part)) = was.filter(|w| s.data.accounts.iter().any(|a| a.id == w.0)) else { return Looked::Late };
+    match r {
+        Ok(f) if f.calendars.is_empty() => Looked::Off(ctl_caldav::none_found(*part)),
+        Ok(f) => Looked::On(turn_on(s, id, *part, &f)),
+        Err(e) => Looked::Off(e),
+    }
+}
+
+/// Nothing to add: why. Each reason once
+fn found_nothing(c: &Checked) -> Option<String> {
+    let why: Vec<&String> = PARTS.iter().filter_map(|p| c.of(*p).as_ref().err()).collect();
+    match why[..] {
+        [a, b] if *a == ctl_caldav::none_found(Part::Calendar) && *b == ctl_caldav::none_found(Part::Contacts) => Some(tr("No calendars or contacts found at this address")),
+        [a, b] if a == b => Some(a.clone()),
+        [a, b] => Some(format!("{a}\n{b}")),
+        _ => None,
+    }
 }
 
 /// A new password for an account that is here. None: it was removed
@@ -180,12 +364,50 @@ fn renew(s: &mut Store, id: &str, set_pass: impl FnOnce(&str) -> bool) -> Option
 }
 
 /// The parts to try a new password on, and the one whose error is told: what
-/// the account is used for. One used for nothing is asked for its calendars
+/// the account is used for. One used for nothing is asked for both: either
+/// may be all that its server has
 fn asked_for(a: &Account) -> (Vec<Part>, Part) {
     match (a.cal, a.contacts) {
         (true, true) => (PARTS.to_vec(), Part::Calendar),
         (false, true) => (vec![Part::Contacts], Part::Contacts),
-        _ => (vec![Part::Calendar], Part::Calendar),
+        (true, false) => (vec![Part::Calendar], Part::Calendar),
+        (false, false) => (PARTS.to_vec(), Part::Calendar),
+    }
+}
+
+/// What a check says of a new password: which of `on` did not take it, and
+/// why. Err: no part did
+fn took(c: Checked, on: &[Part], main: Part) -> Result<Vec<(Part, String)>, String> {
+    let bad = on.iter().filter_map(|p| Some((*p, c.of(*p).clone().err()?))).collect();
+    c.took(main).map(|_| bad)
+}
+
+/// ...on the account's page, until its next sync knows better
+fn not_taken(s: &mut Store, id: &str, bad: &[(Part, String)]) {
+    let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id) else { return };
+    for (part, e) in bad {
+        match part {
+            Part::Calendar => a.error = e.clone(),
+            Part::Contacts => a.card_error = e.clone(),
+        }
+    }
+}
+
+fn changed_text(bad: &[(Part, String)]) -> Vec<String> {
+    if bad.is_empty() {
+        return vec![tr("Password changed")];
+    }
+    bad.iter().map(|(part, e)| trf("Password changed. %1: %2", &[&ctl_caldav::part_name(*part), e])).collect()
+}
+
+/// `asked_for`, without a part that may not use the network: it did not
+/// refuse the password. When none may, that is the answer
+fn to_try(a: &Account, may: impl Fn(Part) -> bool) -> (Vec<Part>, Part) {
+    let (parts, main) = asked_for(a);
+    let free: Vec<Part> = parts.iter().copied().filter(|p| may(*p)).collect();
+    match free[..] {
+        [] => (parts, main),
+        [first, ..] => (free, first),
     }
 }
 
@@ -196,11 +418,22 @@ pub fn shown_status(a: &Account, now: DateTime<Local>) -> (String, bool) {
 
 /// `gone`: the Calendar app is not there. The contacts sync without it
 fn status_of(a: &Account, gone: bool, now: DateTime<Local>) -> (String, bool) {
-    match gone {
-        false => status(a, now),
-        true if a.contacts => status(&Account { error: a.card_error.clone(), last_sync: a.card_sync, ..a.clone() }, now),
-        true => (tr("Calendar is not installed"), false),
+    let cal = a.cal && !gone;
+    if !cal && !a.contacts {
+        return (if a.cal { tr("Calendar is not installed") } else { tr("Not used") }, false);
     }
+    let used: Vec<(Part, &str, i64)> = [(cal, Part::Calendar, a.error.as_str(), a.last_sync), (a.contacts, Part::Contacts, a.card_error.as_str(), a.card_sync)].into_iter().filter(|u| u.0).map(|u| (u.1, u.2, u.3)).collect();
+    let ask = ctl_caldav::no_pass();
+    let bad: Vec<_> = used.iter().filter(|u| !u.1.is_empty()).collect();
+    let error = match bad[..] {
+        // it is on one part, and true for all
+        _ if a.error == ask || a.card_error == ask => ask,
+        [(_, one, _), (_, two, _)] if one == two => one.to_string(),
+        [(_, one, _)] if used.len() == 1 => one.to_string(),
+        _ => bad.iter().map(|(part, e, _)| format!("{}: {e}", ctl_caldav::part_name(*part))).collect::<Vec<_>>().join("\n"),
+    };
+    let last_sync = used.iter().map(|u| u.2).min().unwrap_or(0);
+    status(&Account { error, last_sync, ..a.clone() }, now)
 }
 
 /// "Last sync: 10:42", "Last sync: Dec 3", what went wrong (true), or "Not
@@ -215,27 +448,96 @@ fn status(a: &Account, now: DateTime<Local>) -> (String, bool) {
     (trf("Last sync: %1", &[&when]), false)
 }
 
-/// Changes that go with the account. An event on its way into it from the
-/// phone, or from another account, comes back and is not lost
-fn unsent(d: &Data, id: &str) -> usize {
+/// Changes of the calendars that go with the account, and those that do not:
+/// an event on its way into it from the phone, or from another account,
+/// comes back
+fn unsent(d: &Data, id: &str) -> (usize, usize) {
     let ours = |cal: &str| d.account_cals.iter().any(|c| c.id == cal && c.account == id);
     let returns = |p: &crate::store::Pending| (p.own && p.is_new) || d.pending.iter().filter_map(|h| h.moved.as_ref()).any(|m| m.cal == p.cal && m.href == p.href);
-    d.pending.iter().filter(|p| ours(&p.cal) && !returns(p)).count()
+    let (back, lost): (Vec<_>, Vec<_>) = d.pending.iter().filter(|p| ours(&p.cal)).partition(|p| returns(p));
+    (lost.len(), back.len())
+}
+
+/// The same for its contacts: one the server does not have yet comes back
+fn unsent_cards(d: &Data, id: &str) -> (usize, usize) {
+    let ours = |book: &str| d.books.iter().any(|b| b.id == book && b.account == id);
+    let (back, lost): (Vec<_>, Vec<_>) = d.card_changes.iter().filter(|c| ours(&c.book)).partition(|c| c.is_new);
+    (lost.len(), back.len())
+}
+
+/// One sentence for the changes that are lost. `both`: the account has
+/// contacts too, so it says what was changed
+fn lost_text(part: Part, both: bool, n: usize) -> Option<String> {
+    let count = n.to_string();
+    let count = &[count.as_str()];
+    Some(match (n, part, both) {
+        (0, ..) => return None,
+        (1, Part::Contacts, _) => tr("1 change to a contact was not sent yet. It will be lost."),
+        (_, Part::Contacts, _) => trf("%1 changes to contacts were not sent yet. They will be lost.", count),
+        (1, _, true) => tr("1 change to an event was not sent yet. It will be lost."),
+        (_, _, true) => trf("%1 changes to events were not sent yet. They will be lost.", count),
+        (1, ..) => tr("1 change made on this phone was not sent yet. It will be lost."),
+        _ => trf("%1 changes made on this phone were not sent yet. They will be lost.", count),
+    })
+}
+
+/// What leaves the phone with these parts
+pub fn leaves(cal: bool, contacts: bool) -> String {
+    match (cal, contacts) {
+        (true, true) => tr("Its events and contacts leave this phone"),
+        (true, false) => tr("Its events leave this phone"),
+        (false, true) => tr("Its contacts leave this phone"),
+        (false, false) => String::new(),
+    }
+}
+
+fn leaves_text(cal: bool, contacts: bool) -> String {
+    match (cal, contacts) {
+        (true, true) => tr("Its events and contacts leave this phone. Nothing is deleted on the server."),
+        (true, false) => tr("Its events leave this phone. Nothing is deleted on the server."),
+        (false, true) => tr("Its contacts leave this phone. Nothing is deleted on the server."),
+        (false, false) => tr("Nothing is deleted on the server."),
+    }
 }
 
 /// The question before an account goes: title and text
 fn question(d: &Data, id: &str) -> Option<(String, String)> {
     let a = d.accounts.iter().find(|a| a.id == id)?;
-    let mut text = format!("{}\n{}", a.user, tr("Its events leave this phone. Nothing is deleted on the server."));
-    let lost = match unsent(d, id) {
-        0 => String::new(),
-        1 => tr("1 change made on this phone was not sent yet. It will be lost."),
-        n => trf("%1 changes made on this phone were not sent yet. They will be lost.", &[&n.to_string()]),
-    };
-    if !lost.is_empty() {
-        text = format!("{text}\n\n{lost}");
-    }
+    let text = format!("{}\n{}", a.user, leaves_text(a.cal, a.contacts));
+    let lost = [lost_text(Part::Calendar, a.contacts, unsent(d, id).0), lost_text(Part::Contacts, true, unsent_cards(d, id).0)];
+    let lost: Vec<String> = lost.into_iter().flatten().collect();
+    let text = if lost.is_empty() { text } else { format!("{text}\n\n{}", lost.join("\n")) };
     Some((trf("Remove %1?", &[&a.label]), text))
+}
+
+/// The question before a part is switched off. None: nothing waits to be
+/// sent, so there is nothing to ask
+fn off_question(d: &Data, id: &str, part: Part) -> Option<(String, String)> {
+    let a = d.accounts.iter().find(|a| a.id == id)?;
+    let (title, leaves, (lost, back)) = match part {
+        Part::Calendar => (tr("Turn off Calendar?"), leaves_text(true, false), unsent(d, id)),
+        Part::Contacts => (tr("Turn off Contacts?"), leaves_text(false, true), unsent_cards(d, id)),
+    };
+    let kept = match (back, part) {
+        (0, _) => None,
+        (1, Part::Calendar) => Some(tr("1 new event was not sent yet. It is kept on this phone.")),
+        (1, Part::Contacts) => Some(tr("1 new contact was not sent yet. It is kept on this phone.")),
+        (n, Part::Calendar) => Some(trf("%1 new events were not sent yet. They are kept on this phone.", &[&n.to_string()])),
+        (n, Part::Contacts) => Some(trf("%1 new contacts were not sent yet. They are kept on this phone.", &[&n.to_string()])),
+    };
+    let waits: Vec<String> = [lost_text(part, true, lost), kept].into_iter().flatten().collect();
+    (!waits.is_empty()).then(|| (title, format!("{}\n{leaves}\n\n{}", a.user, waits.join("\n"))))
+}
+
+/// The words for the contacts that are the phone's own again
+fn back_people(names: &[String]) -> Option<String> {
+    let few = names.iter().take(3).map(|n| format!("“{n}”")).collect::<Vec<_>>().join(", ");
+    match names.len() {
+        0 => None,
+        1 => Some(trf("“%1” was not on the server yet. It is kept on this phone.", &[&names[0]])),
+        2 | 3 => Some(trf("%1 were not on the server yet. They are kept on this phone.", &[&few])),
+        n => Some(trf("%1 were not on the server yet. They are kept on this phone.", &[&trf("%1 and %2 more", &[&few, &(n - 3).to_string()])])),
+    }
 }
 
 /// The words for the events that came back from a removed account
@@ -254,16 +556,15 @@ fn back_text(d: &Data, back: &[Event]) -> Vec<String> {
 
 // ---- on the screen ----
 
-/// Closes the sheet and the question. A check still running is not wanted
-/// any more: its answer adds nothing. Touches no state, so it can be called
-/// from anywhere
+/// Closes the sheet and the question. A look for a part goes on. A check
+/// still running is not wanted any more: its answer adds nothing. Touches no
+/// state, so it can be called from anywhere
 fn close(ui: &AppWindow) {
     CHECKS.with(|c| c.borrow_mut().cancel());
     let g = ui.global::<Settings>();
     g.set_acc_open(false);
     g.set_acc_checking(false);
     g.set_acc_error("".into());
-    g.set_acc_found(slint::ModelRc::default());
     g.set_acc_ask_id("".into());
     g.set_acc_change_id("".into());
 }
@@ -271,7 +572,9 @@ fn close(ui: &AppWindow) {
 /// Settings shows `page` now: a sheet that belongs to another one closes
 pub fn page_shown(ui: &AppWindow, page: &str) {
     let g = ui.global::<Settings>();
-    let of = |id: slint::SharedString| page.strip_prefix("account:") == Some(id.as_str());
+    let open = page.strip_prefix("account:");
+    WHY.with(|w| w.borrow_mut().retain(|(id, _), _| open == Some(id)));
+    let of = |key: slint::SharedString| open == Some(key.strip_prefix(OFF).and_then(read_key).map_or(key.as_str(), |k| k.1));
     let (change, ask) = (g.get_acc_change_id(), g.get_acc_ask_id());
     let sheet = !g.get_acc_open() || if change.is_empty() { page == "accounts" } else { of(change) };
     if !sheet || !(ask.is_empty() || of(ask)) {
@@ -342,12 +645,12 @@ fn add(ui: &AppWindow, st: &Shared, user: &str, server: &str, pass: String) {
     let Some(n) = CHECKS.with(|c| c.borrow_mut().start()) else { return };
     g.set_acc_error("".into());
     g.set_acc_checking(true);
-    // without Calendar's Network permission the answer is that
-    ctl_caldav::check(form.server.clone(), form.user.clone(), pass.clone(), PARTS.to_vec(), move |r| answered(n, form, pass, r.and_then(|c| c.calendars)));
+    let a = Account { user: form.user.clone(), server: form.server.clone(), ..Default::default() };
+    ctl_caldav::check(a, pass.clone(), PARTS.to_vec(), move |r| answered(n, form, pass, r));
 }
 
 /// The server's answer, on the interface thread
-fn answered(n: u64, form: Form, pass: String, r: Result<Found, String>) {
+fn answered(n: u64, form: Form, pass: String, r: Result<Checked, String>) {
     if !CHECKS.with(|c| c.borrow_mut().finish(n)) {
         return;
     }
@@ -360,23 +663,40 @@ fn answered(n: u64, form: Form, pass: String, r: Result<Found, String>) {
     g.set_acc_checking(false);
     let fail = |e: String| g.set_acc_error(e.into());
     let found = match r {
-        Ok(f) if f.calendars.is_empty() => return fail(tr("No calendars found at this address")),
-        Ok(f) => f,
+        Ok(c) => c,
         Err(e) => return fail(e),
     };
+    if let Some(e) = found_nothing(&found) {
+        return fail(e);
+    }
     let Ok(mut s) = st.try_borrow_mut() else { return fail(tr("The account could not be added. Try again")) };
     let (id, new) = match keep(&mut s.store, &form, &found, |id| accounts::set_pass(id, Some(&pass))) {
         Ok(x) => x,
         Err(Refused::Known) => return fail(known()),
         Err(Refused::Password) => return fail(no_vault()),
     };
-    s.store.save();
-    // a file left under one of the new ids must not be taken for theirs: no
-    // sync before they are gone, whoever asks. Goes on if the page is left
-    ctl_caldav::hold(&id);
+    s.store.save_all();
+    show_added(&ui, &s, &id, &found);
+    // a new contact can be saved there now
+    crate::ctl_comm::push(&ui, &s);
     drop(s);
-    g.set_acc_found(controller::model(found.calendars.iter().map(|c| c.name.clone().into()).collect()));
-    crate::ctl_settings::refresh(&ui);
+    first_sync(id, new);
+}
+
+/// The account's page, right after it was added: its switches say what was
+/// found, and why the other part is off
+pub fn show_added(ui: &AppWindow, st: &State, id: &str, found: &Checked) {
+    close(ui);
+    WHY.with(|w| w.borrow_mut().extend(PARTS.into_iter().filter_map(|p| Some(((id.to_string(), p), found.of(p).clone().err()?)))));
+    crate::ctl_settings::push_page(ui, st, &format!("account:{id}"));
+    tell(tr("Account added"));
+}
+
+/// The first sync of an account's new calendars, once the files left under
+/// their ids are gone: they must not be taken for theirs, whoever asks. Goes
+/// on if the page is left
+fn first_sync(id: String, new: Vec<String>) {
+    ctl_caldav::hold(&id);
     crate::bg(move || {
         crate::calcache::forget(&new);
         let _ = slint::invoke_from_event_loop(move || {
@@ -404,13 +724,15 @@ fn change(ui: &AppWindow, st: &Shared, id: &str, pass: String) {
     let Some(n) = CHECKS.with(|c| c.borrow_mut().start()) else { return };
     g.set_acc_error("".into());
     g.set_acc_checking(true);
-    let (parts, main) = asked_for(&a);
-    ctl_caldav::check(a.server, a.user, pass.clone(), parts, move |r| change_answered(n, a.id, pass, r.and_then(|c| c.took(main))));
+    let (parts, main) = to_try(&a, ctl_caldav::permitted);
+    let id = a.id.clone();
+    let on: Vec<Part> = parts.iter().copied().filter(|p| ctl_caldav::is_on(&a, *p)).collect();
+    ctl_caldav::check(a, pass.clone(), parts, move |r| change_answered(n, id, pass, r.and_then(|c| took(c, &on, main))));
 }
 
 /// The server's answer, on the interface thread. Until the vault has the
-/// new password the old one stays
-fn change_answered(n: u64, id: String, pass: String, r: Result<Found, String>) {
+/// new password the old one stays. `r`: the parts that did not take it
+fn change_answered(n: u64, id: String, pass: String, r: Result<Vec<(Part, String)>, String>) {
     if !CHECKS.with(|c| c.borrow_mut().finish(n)) {
         return;
     }
@@ -421,13 +743,15 @@ fn change_answered(n: u64, id: String, pass: String, r: Result<Found, String>) {
     let g = ui.global::<Settings>();
     g.set_acc_checking(false);
     let fail = |e: String| g.set_acc_error(e.into());
-    if let Err(e) = r {
-        return fail(e);
-    }
+    let bad = match r {
+        Ok(bad) => bad,
+        Err(e) => return fail(e),
+    };
     let not_saved = || tr("The password could not be saved. The old one is still in use");
     let Ok(mut s) = st.try_borrow_mut() else { return fail(not_saved()) };
     let kept = renew(&mut s.store, &id, |id| accounts::set_pass(id, Some(&pass)));
     if kept == Some(true) {
+        not_taken(&mut s.store, &id, &bad);
         s.store.save();
     }
     drop(s);
@@ -436,7 +760,7 @@ fn change_answered(n: u64, id: String, pass: String, r: Result<Found, String>) {
         Some(false) => fail(locked().unwrap_or_else(not_saved)),
         Some(true) => {
             close(&ui);
-            tell(tr("Password changed"));
+            changed_text(&bad).into_iter().for_each(tell);
             ctl_caldav::new_pass(&id);
             // one that runs still has the old password: once more after it
             ctl_caldav::sync_account(&st, &id, false);
@@ -469,7 +793,8 @@ fn remove(ui: &AppWindow, st: &Shared, id: &str) {
     let gone = s.store.remove_account(id);
     s.store.save_all();
     let forgotten = accounts::set_pass(id, None);
-    let back = back_text(&s.store.data, &gone.back);
+    LOOKS.with(|l| l.borrow_mut().cancel(id));
+    let back = came_back(&s.store.data, &gone);
     controller::push_calendar(ui, &s);
     // its contacts leave the lists, and names the calls and messages
     crate::ctl_comm::push(ui, &s);
@@ -482,6 +807,161 @@ fn remove(ui: &AppWindow, st: &Shared, id: &str) {
     }
     back.into_iter().for_each(tell);
     ctl_caldav::changed(st);
+}
+
+fn came_back(d: &Data, gone: &Removed) -> Vec<String> {
+    let mut v = back_text(d, &gone.back);
+    v.extend(back_people(&gone.contacts));
+    v
+}
+
+/// A switch on an account's page. False: it is not one of these. Call it
+/// with the state free
+pub fn toggled(ui: &AppWindow, st: &Shared, key: &str, on: bool) -> bool {
+    if let Some(book) = key.strip_prefix(BOOK) {
+        show_book(ui, st, book, on);
+        return true;
+    }
+    let Some((part, id)) = key.strip_prefix(PART).and_then(read_key) else { return false };
+    if LOOKS.with(|l| l.borrow().on(id, part)) {
+        LOOKS.with(|l| l.borrow_mut().cancel(id));
+        crate::ctl_settings::refresh(ui);
+    } else if on {
+        look(ui, st, id, part);
+    } else {
+        let ask = st.try_borrow().ok().and_then(|s| off_question(&s.store.data, id, part));
+        let Some((title, text)) = ask else {
+            switch_off(ui, st, id, part);
+            return true;
+        };
+        let g = ui.global::<Settings>();
+        g.set_acc_ask_title(title.into());
+        g.set_acc_ask_text(text.into());
+        // the dialog's button is "Turn off": this account stays
+        g.set_acc_change_id(id.into());
+        g.set_acc_ask_id(key_of(OFF, part, id).into());
+    }
+    true
+}
+
+/// The question's "Turn off", with what is after `OFF` in its key
+pub fn off_confirmed(ui: &AppWindow, st: &Shared, rest: &str) {
+    close(ui);
+    if let Some((part, id)) = read_key(rest) {
+        switch_off(ui, st, id, part);
+    }
+}
+
+fn switch_off(ui: &AppWindow, st: &Shared, id: &str, part: Part) {
+    let Ok(mut s) = st.try_borrow_mut() else { return };
+    let gone = turn_off(&mut s.store, id, part);
+    s.store.save_all();
+    WHY.with(|w| w.borrow_mut().remove(&(id.to_string(), part)));
+    let back = came_back(&s.store.data, &gone);
+    match part {
+        Part::Calendar => controller::push_calendar(ui, &s),
+        // names are in the calls and the messages too
+        Part::Contacts => crate::ctl_comm::push(ui, &s),
+    }
+    crate::ctl_settings::reshow(ui, &s);
+    drop(s);
+    back.into_iter().for_each(tell);
+    if part == Part::Calendar {
+        crate::bg(move || crate::calcache::forget(&gone.cals));
+        // an event that went back to another account may wait there
+        ctl_caldav::changed(st);
+    }
+}
+
+/// A part is switched on: is there something for it on the server? The
+/// switch is on for good only when there is
+fn look(ui: &AppWindow, st: &Shared, id: &str, part: Part) {
+    let a = st.try_borrow().ok().and_then(|s| s.store.data.accounts.iter().find(|a| a.id == id).cloned());
+    let Some(a) = a else { return };
+    let pass = if ctl_caldav::permitted(part) {
+        accounts::pass(id).ok_or_else(|| locked().unwrap_or_else(ctl_caldav::no_pass))
+    } else {
+        Err(ctl_caldav::no_perm(&[part]))
+    };
+    let pass = match pass {
+        Ok(p) => p,
+        Err(e) => return stays_off(ui, &a, part, e),
+    };
+    if let Some(n) = look_begins(ui, id, part) {
+        ctl_caldav::check(a, pass, vec![part], move |r| looked(n, r.and_then(|c| c.took(part))));
+    }
+}
+
+/// None: another look is running, which is said
+pub fn look_begins(ui: &AppWindow, id: &str, part: Part) -> Option<u64> {
+    let n = LOOKS.with(|l| l.borrow_mut().start(id, part));
+    match n {
+        Some(_) => {
+            WHY.with(|w| w.borrow_mut().remove(&(id.to_string(), part)));
+            crate::ctl_settings::refresh(ui);
+        }
+        None => tell(tr("Another switch is still being turned on. Try again in a moment")),
+    }
+    n
+}
+
+/// The server's answer, on the interface thread
+pub fn looked(n: u64, r: Result<Found, String>) {
+    let (Some(ui), Some(st)) = (controller::ui_handle(), controller::shared()) else { return };
+    let Ok(mut s) = st.try_borrow_mut() else {
+        return slint::Timer::single_shot(std::time::Duration::from_millis(500), move || looked(n, r));
+    };
+    let was = LOOKS.with(|l| l.borrow_mut().finish(n));
+    let Some((id, part)) = was.clone() else { return };
+    let done = look_answered(&mut s.store, was.as_ref(), r);
+    let a = s.store.data.accounts.iter().find(|a| a.id == id).cloned();
+    match (done, a) {
+        (Looked::On(new), _) => {
+            s.store.save_all();
+            match part {
+                Part::Calendar => controller::push_calendar(&ui, &s),
+                Part::Contacts => crate::ctl_comm::push(&ui, &s),
+            }
+            drop(s);
+            match part {
+                Part::Calendar => first_sync(id, new),
+                Part::Contacts => ctl_caldav::sync_books(&st, &id, true),
+            }
+            synced(&ui);
+        }
+        (Looked::Off(e), Some(a)) => {
+            drop(s);
+            stays_off(&ui, &a, part, e);
+        }
+        _ => {}
+    }
+}
+
+/// Says why, under the switch or, when the page was left, in a message
+fn stays_off(ui: &AppWindow, a: &Account, part: Part, why: String) {
+    if on_screen(ui) && crate::ctl_settings::account_open(&a.id) {
+        WHY.with(|w| w.borrow_mut().insert((a.id.clone(), part), why));
+        crate::ctl_settings::refresh(ui);
+    } else {
+        tell(format!("{} ({}): {why}", ctl_caldav::called(a), ctl_caldav::part_name(part)));
+    }
+}
+
+/// The switch of an address book: hidden, its contacts are not shown and not
+/// asked for. What waits for it still goes up
+fn show_book(ui: &AppWindow, st: &Shared, book: &str, on: bool) {
+    let Ok(mut s) = st.try_borrow_mut() else { return };
+    let Some(b) = s.store.data.books.iter_mut().find(|b| b.id == book) else { return };
+    b.shown = on;
+    let account = b.account.clone();
+    s.store.save();
+    crate::ctl_comm::push(ui, &s);
+    crate::ctl_settings::reshow(ui, &s);
+    drop(s);
+    // what it missed meanwhile
+    if on {
+        ctl_caldav::sync_books(st, &account, false);
+    }
 }
 
 pub fn wire(ui: &AppWindow, st: &Shared) {
@@ -531,6 +1011,268 @@ mod tests {
     }
     fn form(server: &str) -> Form {
         Form { user: "ada".into(), server: server.into() }
+    }
+
+    /// `super::keep` for a server with only calendars
+    fn keep(s: &mut Store, f: &Form, found: &Found, set_pass: impl FnOnce(&str) -> bool) -> Result<(String, Vec<String>), Refused> {
+        super::keep(s, f, &checked(Ok(found.clone()), Err(ctl_caldav::none_found(Part::Contacts))), set_pass)
+    }
+    fn checked(calendars: Result<Found, String>, books: Result<Found, String>) -> Checked {
+        Checked { calendars, books }
+    }
+    fn no(part: Part) -> Result<Found, String> {
+        Err(ctl_caldav::none_found(part))
+    }
+    /// Address books are found at a home of their own
+    fn found_books(names: &[&str]) -> Found {
+        Found { home: "https://dav.example.org/cards/ada/".into(), ..found(names) }
+    }
+    /// Both parts are on, each with a "Home" (a1/c1, a1/b1)
+    fn with_both() -> Store {
+        let mut s = Store::memory(Data::default());
+        super::keep(&mut s, &form("https://dav.example.org/"), &checked(Ok(found(&["Home"])), Ok(found_books(&["Home"]))), |_| true).unwrap();
+        s
+    }
+    fn ada(name: &str) -> crate::vcard::Edit {
+        crate::vcard::Edit { name: name.into(), numbers: vec![crate::vcard::Wanted { number: "+39333".into(), label: "mobile".into(), from: None }] }
+    }
+
+    #[test]
+    fn one_part_is_enough() {
+        let state = |s: &Store| {
+            let a = &s.data.accounts[0];
+            (a.cal, a.contacts, a.home.clone(), a.card_home.clone(), s.data.account_cals.len(), s.data.books.len())
+        };
+        let (cals, cards) = ("https://dav.example.org/ada/".to_string(), "https://dav.example.org/cards/ada/".to_string());
+        let add = |c: &Checked| {
+            assert_eq!(found_nothing(c), None);
+            let mut s = Store::memory(Data::default());
+            super::keep(&mut s, &form("https://dav.example.org/"), c, |_| true).unwrap();
+            s
+        };
+        let there = || Ok(found(&["Home"]));
+        assert_eq!(state(&add(&checked(there(), Ok(found_books(&["A", "B"]))))), (true, true, cals.clone(), cards.clone(), 1, 2));
+        for why in [no(Part::Contacts), Err("The server did not answer".into()), Err("Wrong username or password".into())] {
+            assert_eq!(state(&add(&checked(there(), why))), (true, false, cals.clone(), String::new(), 1, 0));
+        }
+        let mut s = add(&checked(no(Part::Calendar), Ok(found_books(&["A"]))));
+        assert_eq!(state(&s), (false, true, String::new(), cards, 0, 1));
+        // the same one again, known by its principal
+        let other = Form { user: "ada@example.org".into(), server: "https://example.org/".into() };
+        assert_eq!(super::keep(&mut s, &other, &checked(no(Part::Calendar), Ok(found_books(&["A"]))), |_| true), Err(Refused::Known));
+    }
+
+    #[test]
+    fn neither_is_an_error() {
+        let none = "No calendars or contacts found at this address";
+        assert_eq!(found_nothing(&checked(no(Part::Calendar), no(Part::Contacts))).as_deref(), Some(none));
+        let down = || Err("The server did not answer".to_string());
+        assert_eq!(found_nothing(&checked(down(), down())).as_deref(), Some("The server did not answer"));
+        assert_eq!(found_nothing(&checked(no(Part::Calendar), down())).as_deref(), Some("No calendars found at this address\nThe server did not answer"));
+    }
+
+    #[test]
+    fn an_account_of_before_has_contacts_off() {
+        let old = r#"{"accounts":[{"id":"a1","kind":"caldav","label":"Fastmail","user":"ada","server":"https://dav.example.org/","principal":"p","home":"h","cal":true,"last_sync":7,"error":""}],"account_cals":[{"id":"a1/c1","account":"a1","href":"https://dav.example.org/ada/Home/","name":"Home","writable":true,"shown":true,"sync_token":"t"}]}"#;
+        let mut v = serde_json::to_value(Data::default()).unwrap();
+        v.as_object_mut().unwrap().extend(serde_json::from_str::<serde_json::Map<_, _>>(old).unwrap());
+        let s = Store::memory(serde_json::from_value(v).unwrap());
+        let a = &s.data.accounts[0];
+        let on: Vec<_> = switches(a, false).iter().map(|p| (p.key.clone(), p.on)).collect();
+        assert_eq!(on, [("acc:part:calendar:a1".to_string(), true), ("acc:part:contacts:a1".to_string(), false)]);
+        assert_eq!((a.last_sync, s.data.account_cals[0].sync_token.as_str()), (7, "t"), "the calendars are not touched");
+        assert!(books(&s.data, "a1").0.is_empty());
+        // on or off, the app itself may be missing
+        for cal in [true, false] {
+            assert_eq!(switches(&Account { cal, ..a.clone() }, true)[0].note, "Calendar is not installed");
+        }
+    }
+
+    #[test]
+    fn switching_contacts_on_looks_for_books() {
+        let mut s = Store::memory(Data::default());
+        keep(&mut s, &form("https://dav.example.org/"), &found(&["Home"]), |_| true).unwrap();
+        s.data.accounts[0].last_sync = 7;
+        let before = s.data.accounts[0].clone();
+        let mut l = Looks::default();
+        let go = |s: &mut Store, l: &mut Looks, n: u64, r| {
+            let was = l.finish(n);
+            look_answered(s, was.as_ref(), r)
+        };
+
+        let n = l.start("a1", Part::Contacts).unwrap();
+        assert_eq!((l.start("a1", Part::Contacts), l.start("a2", Part::Calendar)), (None, None), "one at a time");
+        assert!(l.on("a1", Part::Contacts) && !l.on("a1", Part::Calendar));
+        assert_eq!(go(&mut s, &mut l, n, Err("No network".into())), Looked::Off("No network".into()));
+        let n = l.start("a1", Part::Contacts).unwrap();
+        assert_eq!(go(&mut s, &mut l, n, Ok(found_books(&[]))), Looked::Off("No contacts found at this address".into()));
+        // switched off again while it looked, then on: only the last counts
+        let late = l.start("a1", Part::Contacts).unwrap();
+        l.cancel("a1");
+        let n = l.start("a1", Part::Contacts).unwrap();
+        assert_eq!(go(&mut s, &mut l, late, Ok(found_books(&["Home"]))), Looked::Late);
+        assert_eq!(s.data.accounts[0], before, "off until something was found");
+        assert!(s.data.books.is_empty());
+
+        s.data.accounts[0].card_error = "No network".into();
+        assert_eq!(go(&mut s, &mut l, n, Ok(found_books(&["Home", "Work"]))), Looked::On(vec![]));
+        let a = &s.data.accounts[0];
+        assert_eq!((a.contacts, a.card_home.as_str(), a.card_error.as_str(), a.card_sync), (true, "https://dav.example.org/cards/ada/", "", 0));
+        assert_eq!((a.cal, a.last_sync, &a.home, &a.principal), (true, 7, &before.home, &before.principal), "the calendars stay as they are");
+        assert_eq!(s.data.books.len(), 2);
+
+        // the account went meanwhile
+        let n = l.start("a1", Part::Contacts).unwrap();
+        let _ = s.remove_account("a1");
+        assert_eq!(go(&mut s, &mut l, n, Ok(found_books(&["Home"]))), Looked::Late);
+        assert!(s.data.books.is_empty());
+    }
+
+    #[test]
+    fn calendar_comes_back_on_with_new_files() {
+        let mut s = with_both();
+        assert_eq!(turn_off(&mut s, "a1", Part::Calendar).cals, ["a1/c1"]);
+        assert_eq!(turn_on(&mut s, "a1", Part::Calendar, &found(&["Home"])), ["a1/c2"], "an id is not given twice");
+        assert!(s.data.accounts[0].cal && s.data.accounts[0].contacts);
+    }
+
+    #[test]
+    fn switching_off_asks_when_something_waits() {
+        let mut s = with_both();
+        assert_eq!((off_question(&s.data, "a1", Part::Calendar), off_question(&s.data, "a1", Part::Contacts)), (None, None));
+        // the contacts' question does not count the calendars' changes
+        s.queue(pending("a1/c1", "1"));
+        assert_eq!(off_question(&s.data, "a1", Part::Contacts), None);
+        assert_eq!(off_question(&s.data, "a1", Part::Calendar), Some(("Turn off Calendar?".into(), "ada\nIts events leave this phone. Nothing is deleted on the server.\n\n1 change to an event was not sent yet. It will be lost.".into())));
+
+        s.save_person(0, "a1/b1", ada("Ada")).unwrap();
+        s.data.card_changes.push(crate::store::CardChange { seq: 90, contact: 90, book: "a1/b1".into(), op: "delete".into(), ..Default::default() });
+        let (title, text) = off_question(&s.data, "a1", Part::Contacts).unwrap();
+        assert_eq!(title, "Turn off Contacts?");
+        assert_eq!(text, "ada\nIts contacts leave this phone. Nothing is deleted on the server.\n\n1 change to a contact was not sent yet. It will be lost.\n1 new contact was not sent yet. It is kept on this phone.");
+
+        // off: nothing is left to send, and the calendars' change still waits
+        let gone = turn_off(&mut s, "a1", Part::Contacts);
+        assert_eq!(gone.contacts, ["Ada"]);
+        assert!(s.data.card_changes.is_empty() && s.data.books.is_empty() && !s.data.accounts[0].contacts);
+        assert_eq!((s.data.contacts.len(), s.data.contacts[0].going.as_str(), s.data.pending.len()), (1, "", 1));
+        turn_off(&mut s, "a1", Part::Calendar);
+        assert!(s.data.pending.is_empty());
+        assert_eq!(status_of(&s.data.accounts[0], false, Local::now()), ("Not used".into(), false));
+        assert_eq!(s.data.accounts.len(), 1, "the account stays");
+    }
+
+    #[test]
+    fn the_question_counts_both() {
+        let mut s = with_both();
+        let plain = "ada\nIts events and contacts leave this phone. Nothing is deleted on the server.";
+        assert_eq!(question(&s.data, "a1").unwrap().1, plain);
+        // a new contact comes back: not lost
+        s.save_person(0, "a1/b1", ada("Ada")).unwrap();
+        assert_eq!(question(&s.data, "a1").unwrap().1, plain);
+        s.queue(pending("a1/c1", "1"));
+        for n in 90..92 {
+            s.data.card_changes.push(crate::store::CardChange { seq: n, contact: n, book: "a1/b1".into(), op: "put".into(), ..Default::default() });
+        }
+        assert_eq!(question(&s.data, "a1").unwrap().1, format!("{plain}\n\n1 change to an event was not sent yet. It will be lost.\n2 changes to contacts were not sent yet. They will be lost."));
+        s.contacts_off("a1");
+        s.data.accounts[0].cal = false;
+        assert!(question(&s.data, "a1").unwrap().1.starts_with("ada\nNothing is deleted on the server."));
+    }
+
+    #[test]
+    fn contacts_that_came_back_are_named() {
+        let names = |n: &[&str]| back_people(&n.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        assert_eq!(names(&[]), None);
+        assert_eq!(names(&["Ada"]).as_deref(), Some("“Ada” was not on the server yet. It is kept on this phone."));
+        assert_eq!(names(&["Ada", "Bob"]).as_deref(), Some("“Ada”, “Bob” were not on the server yet. They are kept on this phone."));
+        assert_eq!(names(&["Ada", "Bob", "Cy", "Di", "Ed"]).as_deref(), Some("“Ada”, “Bob”, “Cy” and 2 more were not on the server yet. They are kept on this phone."));
+    }
+
+    #[test]
+    fn both_errors_show() {
+        let now = Local::now();
+        let a = Account { contacts: true, error: "No network".into(), card_error: "The server did not answer".into(), last_sync: now.timestamp(), card_sync: now.timestamp(), ..account("https://dav.example.org/", "ada") };
+        let shown = |a: &Account| status_of(a, false, now);
+        assert_eq!(shown(&a), ("Calendar: No network\nContacts: The server did not answer".into(), true));
+        assert_eq!(shown(&Account { card_error: "No network".into(), ..a.clone() }), ("No network".into(), true));
+        assert_eq!(shown(&Account { error: String::new(), ..a.clone() }), ("Contacts: The server did not answer".into(), true));
+        // a part that is off has nothing to say
+        assert_eq!(shown(&Account { contacts: false, ..a.clone() }), ("No network".into(), true));
+        assert_eq!(shown(&Account { cal: false, ..a.clone() }), ("The server did not answer".into(), true));
+        // the last sync is that of the part that is behind
+        let good = Account { error: String::new(), card_error: String::new(), ..a.clone() };
+        let old = now - chrono::Duration::days(3);
+        let line = format!("Last sync: {}", crate::calendar::short_label(old.date_naive()));
+        assert_eq!(shown(&Account { card_sync: old.timestamp(), ..good.clone() }), (line.clone(), false));
+        assert_eq!(shown(&Account { last_sync: old.timestamp(), ..good.clone() }), (line, false));
+        assert_eq!(shown(&Account { card_sync: 0, ..good.clone() }), ("Not synced yet".into(), false));
+        assert_eq!(shown(&Account { card_sync: 0, contacts: false, ..good }), (format!("Last sync: {}", now.format("%H:%M")), false));
+    }
+
+    #[test]
+    fn a_missing_password_shows_whatever_is_on() {
+        let ask = ctl_caldav::no_pass();
+        let now = Local::now();
+        let mut s = with_both();
+        s.data.accounts[0].error = ask.clone();
+        for gone in [false, true] {
+            assert_eq!(status_of(&s.data.accounts[0], gone, now), (ask.clone(), true));
+        }
+        turn_off(&mut s, "a1", Part::Calendar);
+        assert_eq!(status_of(&s.data.accounts[0], false, now), (ask.clone(), true));
+        s.data.accounts[0].cal = true;
+        turn_off(&mut s, "a1", Part::Contacts);
+        assert_eq!(status_of(&s.data.accounts[0], false, now), (ask, true));
+        // another error goes with its part
+        let mut s = with_both();
+        s.data.accounts[0].error = "No network".into();
+        turn_off(&mut s, "a1", Part::Calendar);
+        assert_eq!(status_of(&s.data.accounts[0], false, now), ("Not synced yet".into(), false));
+    }
+
+    #[test]
+    fn a_password_only_one_part_took() {
+        let wrong = || Err("Wrong username or password".to_string());
+        let bad = took(checked(Ok(found(&["Home"])), wrong()), &PARTS, Part::Calendar).unwrap();
+        assert_eq!(bad, [(Part::Contacts, "Wrong username or password".into())]);
+        assert_eq!(changed_text(&bad), ["Password changed. Contacts: Wrong username or password"]);
+        assert_eq!(changed_text(&[]), ["Password changed"]);
+        assert_eq!(took(checked(wrong(), wrong()), &PARTS, Part::Calendar), Err("Wrong username or password".into()));
+        // only its part was asked: the other did not refuse
+        assert_eq!(took(checked(Err(String::new()), Ok(found_books(&["Home"]))), &[Part::Contacts], Part::Contacts), Ok(vec![]));
+
+        // used for nothing: one that takes it is enough, and nothing is told
+        let unused = Account { cal: false, ..account("https://dav.example.org/", "ada") };
+        assert_eq!(asked_for(&unused), (PARTS.to_vec(), Part::Calendar));
+        assert_eq!(took(checked(no(Part::Calendar), Ok(found_books(&["Home"]))), &[], Part::Calendar), Ok(vec![]));
+
+        let mut s = with_both();
+        s.data.accounts[0].error = "No network".into();
+        assert_eq!(renew(&mut s, "a1", |_| true), Some(true));
+        not_taken(&mut s, "a1", &bad);
+        assert_eq!(status_of(&s.data.accounts[0], false, Local::now()), ("Contacts: Wrong username or password".into(), true));
+
+        // a part that may not use the network is not asked
+        let a = &s.data.accounts[0];
+        assert_eq!(to_try(a, |p| p == Part::Contacts), (vec![Part::Contacts], Part::Contacts));
+        assert_eq!(to_try(a, |_| true), (PARTS.to_vec(), Part::Calendar));
+        assert_eq!(to_try(a, |_| false), (PARTS.to_vec(), Part::Calendar));
+    }
+
+    #[test]
+    fn address_books_have_switches_when_there_is_a_choice() {
+        let mut s = with_both();
+        assert_eq!(books(&s.data, "a1"), (vec![("a1/b1".into(), "Home".into(), false, true)], false));
+        // the only one is read only, and so hidden at first
+        s.data.books[0].shown = false;
+        s.data.books[0].writable = false;
+        s.data.books[0].name = " ".into();
+        assert_eq!(books(&s.data, "a1"), (vec![("a1/b1".into(), "Contacts".into(), true, false)], true));
+        s.data.books[0].shown = true;
+        s.set_books("a1", &found_books(&["Home", "Work"]).calendars);
+        assert!(books(&s.data, "a1").1);
+        assert!(books(&s.data, "a2").0.is_empty());
     }
 
     #[test]
@@ -679,7 +1421,7 @@ mod tests {
         let cards = Account { contacts: true, card_sync: now.timestamp(), ..bad.clone() };
         assert_eq!(gone(&cards), (format!("Last sync: {}", now.format("%H:%M")), false));
         assert_eq!(gone(&Account { card_error: "No network".into(), ..cards.clone() }), ("No network".into(), true));
-        assert_eq!(status_of(&cards, false, now), status(&bad, now));
+        assert_eq!(status_of(&cards, false, now), ("Calendar: Wrong username or password".into(), true));
     }
 
     #[test]
