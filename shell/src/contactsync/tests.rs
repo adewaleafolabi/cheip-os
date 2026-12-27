@@ -1406,6 +1406,51 @@ fn nothing_is_sent_that_is_not_noted() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A write waits for the card, and these are on the interface thread
+#[test]
+fn no_step_on_the_store_writes_a_file() {
+    struct Watch<'a>(&'a Phone, std::path::PathBuf);
+    impl Desk for Watch<'_> {
+        fn with<R: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> R + Send + 'static) -> Option<R> {
+            let files = || ["cards.json", "data.json"].map(|f| std::fs::read(self.1.join(f)).ok());
+            let before = files();
+            let r = self.0.with(f);
+            assert!(files() == before, "written on the interface thread");
+            r
+        }
+        fn go_on(&self) -> bool {
+            true
+        }
+        fn load(&self, _: &str) -> Option<Vec<Item>> {
+            None
+        }
+        fn save(&self, _: &str, _: &[Item]) -> bool {
+            false
+        }
+        fn forget(&self, _: &[String]) {}
+        fn show(&self) {}
+    }
+    let dir = std::env::temp_dir().join(format!("cheip-contactsync-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (p, h) = (Phone::new(), many(120));
+    p.store.borrow_mut().path = Some(dir.join("data.json"));
+    let desk = Watch(&p, dir.clone());
+    let sync = |at| {
+        let o = run_guarded(&h, &desk, "a1", at);
+        assert_eq!((o.toasts, o.error, o.next), (vec![], None, Pause::None));
+        // and what the phone knows is in the files
+        let (s, r) = (p.store.borrow(), Store::open(dir.clone()));
+        assert_eq!((&r.cards, serde_json::to_string(&r.data).unwrap()), (&s.cards, serde_json::to_string(&s.data).unwrap()));
+    };
+    sync(1000);
+    p.edit("N000", "A", &["70000"]);
+    p.delete("N001");
+    p.add("Bea", "5");
+    sync(2000);
+    assert_eq!((h.all().len(), p.queue().len()), (120, 0));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_download_writes_data_once() {
     let saves = |n: usize| {

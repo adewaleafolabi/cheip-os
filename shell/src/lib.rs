@@ -19,6 +19,7 @@ pub mod dav;
 pub mod caldav;
 pub mod calcache;
 pub mod cards;
+pub mod drafts;
 pub mod accounts;
 pub mod calview;
 pub mod controller;

@@ -310,7 +310,7 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
 }
 
 impl State {
-    fn new(store: Store, now: NaiveDateTime, live: bool) -> Self {
+    pub(crate) fn new(store: Store, now: NaiveDateTime, live: bool) -> Self {
         let today = now.date();
         let wifi = if live { sys::has_wifi() && sys::wifi_on() } else { true };
         State {

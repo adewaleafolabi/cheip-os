@@ -5,10 +5,11 @@
 //! the queue; cards.json has the contacts the servers have, as the servers
 //! have them, and up to where they are true. A waiting change is laid over
 //! its contact in memory only. What touches both files writes cards.json
-//! first (`save_all`): when the phone stops in between, `settle_cards` finds
-//! the contact in both, never in none.
+//! first (`save_all`, `drafts`): when the phone stops in between,
+//! `settle_cards` finds the contact in both, never in none.
 
 use crate::caldav::{RemoteCal, SyncOut};
+use crate::drafts::Changed;
 use crate::store::{number_key, same_number, AddressBook, BookContact, CardChange, Contact, Person, PhoneNumber, Sent, Store};
 use crate::vcard::{self, Edit, Shown, Wanted};
 use serde::{Deserialize, Serialize};
@@ -177,11 +178,11 @@ fn now() -> i64 {
 
 /// The files
 impl Store {
-    fn cards_file(&self) -> Option<PathBuf> {
+    pub(crate) fn cards_file(&self) -> Option<PathBuf> {
         self.path.as_ref().map(|p| p.with_file_name("cards.json"))
     }
 
-    fn cards_text(&self) -> Option<Vec<u8>> {
+    pub(crate) fn cards_text(&self) -> Option<Vec<u8>> {
         let books = self.data.books.iter().map(|b| BookState { id: b.id.clone(), ctag: b.ctag.clone(), sync_token: b.sync_token.clone() }).collect();
         let contacts = self.cards.contacts.iter().map(|c| match &c.server {
             Some(s) => Cow::Owned(BookContact { name: s.name.clone(), numbers: s.numbers.clone(), ..c.clone() }),
@@ -195,18 +196,13 @@ impl Store {
     /// in none. What is in memory stays, and the next save tries again
     #[must_use]
     pub fn save_cards(&self) -> bool {
-        let Some(path) = self.cards_file() else { return true };
-        // a phone without address books has no such file
-        if self.data.books.is_empty() && self.cards.contacts.is_empty() && !path.exists() {
-            return true;
-        }
-        self.cards_text().is_some_and(|text| crate::calcache::write(&path, &text))
+        self.draft(Changed::Cards).write()
     }
 
     /// After a step that touches both files: cards.json, then data.json.
     /// False when one could not be written
     pub fn save_all(&self) -> bool {
-        self.save_cards() && self.save()
+        self.draft(Changed::Both).write()
     }
 
     pub(crate) fn load_cards(&mut self) {
@@ -874,4 +870,4 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

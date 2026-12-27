@@ -17,12 +17,14 @@
 //!
 //! Runs in the background. The store lives on the interface thread, so
 //! every look at it goes through `Desk::with`, never held during network
-//! work. No interface code here.
+//! or disk work: a step gives the text of the files with it (`drafts`), and
+//! it is written here before anything else is done. No interface code here.
 
 use crate::caldav::{self, Known, RemoteCal, SyncIn, SyncOut};
 use crate::calsync::{self, error_text, Allowed, Desk, End, Outcome, Pause, Upload, MISSING};
 use crate::cards::alike;
 use crate::dav::{join, DavError, Http};
+use crate::drafts::{Changed, Draft};
 use crate::i18n::{tr, trf};
 use crate::store::{CardChange, Store};
 use crate::vcard::{self, Shown};
@@ -52,8 +54,6 @@ enum Start {
     Send(Box<Job>),
     /// the server said that it has it, and a whole search did not find it
     Lost,
-    /// the phone could not note it down
-    Full,
 }
 
 /// How one try went
@@ -114,12 +114,12 @@ pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -
     let out = std::panic::catch_unwind(run).unwrap_or_else(|_| {
         let (id, text) = (account.to_string(), tr("Something in this account could not be read"));
         let e = text.clone();
-        desk.with(move |s| {
-            if let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id) {
-                a.card_error = e;
-                s.save_all();
-            }
+        let draft = desk.with(move |s| {
+            s.data.accounts.iter_mut().find(|a| a.id == id)?.card_error = e;
+            Some(s.draft(Changed::Data))
         });
+        // nothing to do about it here: the next save has it too
+        let _ = draft.flatten().map(Draft::write);
         desk.show();
         Outcome { error: Some(text), next: Pause::Failed, ..Default::default() }
     });
@@ -140,9 +140,9 @@ fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64, toast
         }
     };
     let (e, partial, id) = (error.clone(), r.partial, account.to_string());
-    let waits = desk.with(move |s| {
+    let done = desk.with(move |s| {
         // removed or switched off in the meantime: nothing to write
-        let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id && a.contacts) else { return false };
+        let a = s.data.accounts.iter_mut().find(|a| a.id == id && a.contacts)?;
         match e {
             Some(e) => a.card_error = e,
             None if partial => {}
@@ -151,11 +151,15 @@ fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64, toast
                 a.card_sync = at;
             }
         }
-        s.save_all();
         // one that was sent already, or whose book is missing. A newer
         // change has its own turn
         let d = &s.data;
-        d.card_changes.iter().any(|c| d.books.iter().any(|b| b.id == c.book && b.account == id && (b.missing_since != 0 || c.told || !c.sent.is_empty())))
+        let waits = d.card_changes.iter().any(|c| d.books.iter().any(|b| b.id == c.book && b.account == id && (b.missing_since != 0 || c.told || !c.sent.is_empty())));
+        Some((waits, s.draft(Changed::Data)))
+    });
+    let waits = done.flatten().is_some_and(|(waits, draft)| {
+        let _ = draft.write();
+        waits
     });
     if r.news {
         desk.show();
@@ -163,7 +167,7 @@ fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64, toast
     let next = match &error {
         Some(_) if r.refused => Pause::Password,
         Some(_) => Pause::Failed,
-        None if waits == Some(true) || partial || r.short => Pause::Short,
+        None if waits || partial || r.short => Pause::Short,
         None => Pause::None,
     };
     Outcome { error, next, ..Default::default() }
@@ -182,7 +186,7 @@ fn hopeless(e: &DavError) -> bool {
     matches!(e, DavError::TooBig) || matches!(e, DavError::Net(w) if w == caldav::NOT_UTF8)
 }
 
-// ---- what an answer means for the store. The caller saves both files ----
+// ---- what an answer means for the store (`Run::settle` saves it) ----
 
 fn change(s: &Store, seq: i64) -> Option<&CardChange> {
     s.data.card_changes.iter().find(|c| c.seq == seq)
@@ -273,12 +277,28 @@ impl<D: Desk> Run<'_, D> {
         self.desk.with(f).ok_or(End::Quiet)
     }
 
+    /// A step, and the files as it leaves them, written before this gives
+    /// back. An error when they could not be: nothing more is sent then.
+    /// What must be done in any case with what the step gives goes in `after`
+    fn save<R: Send + 'static>(&mut self, f: impl FnOnce(&mut Store) -> (R, Changed) + Send + 'static, after: impl FnOnce(&mut Self, R)) -> Result<(), End> {
+        let (r, draft) = self.with(move |s| {
+            let (r, what) = f(s);
+            (r, s.draft(what))
+        })?;
+        after(self, r);
+        if draft.write() { Ok(()) } else { Err(full()) }
+    }
+
     /// A step that changes contacts: saved, and what it says is told
     fn settle(&mut self, f: impl FnOnce(&mut Store) -> Vec<String> + Send + 'static) -> Result<Step, End> {
-        let (told, saved) = self.with(move |s| (f(s), s.save_all()))?;
-        self.toasts.extend(told);
-        self.news = true;
-        if saved { Ok(Step::End) } else { Err(full()) }
+        self.save(
+            |s| (f(s), Changed::Both),
+            |r, told| {
+                r.toasts.extend(told);
+                r.news = true;
+            },
+        )?;
+        Ok(Step::End)
     }
 
     /// Something failed: a reason to stop, or this one's own trouble, to
@@ -355,7 +375,7 @@ impl<D: Desk> Run<'_, D> {
             return Ok(false);
         }
         let (id, at) = (self.account.to_string(), self.at);
-        let (told, held, new, saved) = self.with(move |s| {
+        let step = move |s: &mut Store| {
             let was = (s.data.books.clone(), s.data.card_changes.len());
             let found = home.is_some();
             if let (Some(home), Some(a)) = (home, s.data.accounts.iter_mut().find(|a| a.id == id)) {
@@ -365,12 +385,14 @@ impl<D: Desk> Run<'_, D> {
             s.set_books(&id, &list);
             let new = was != (s.data.books.clone(), s.data.card_changes.len());
             let held = s.data.books.iter().any(|b| b.account == id && b.missing_since != 0);
-            (told, held, new, !(new || found) || s.save_all())
+            ((told, held, new), if new || found { Changed::Both } else { Changed::Nothing })
+        };
+        self.save(step, |r, (told, held, new)| {
+            r.toasts.extend(told);
+            r.partial |= held;
+            r.news |= new;
         })?;
-        self.toasts.extend(told);
-        self.partial |= held;
-        self.news |= new;
-        if saved { Ok(true) } else { Err(full()) }
+        Ok(true)
     }
 
     // -- up --
@@ -404,7 +426,6 @@ impl<D: Desk> Run<'_, D> {
                     self.looked.insert(book, whole);
                     continue;
                 }
-                Some(Start::Full) => return Err(full()),
                 Some(Start::Lost) => return self.settle(move |s| give_up(s, seq, Why::Refused, None).into_iter().collect()).map(|_| ()),
                 Some(Start::Find(job)) => {
                     match self.find_new(&job, None)? {
@@ -434,9 +455,9 @@ impl<D: Desk> Run<'_, D> {
     /// it: a download finds it. It is not sent again before one that got to
     /// the end did not, and never when the server said that it has it: each
     /// try could leave one more there
-    fn start(&self, seq: i64) -> Result<Option<Start>, End> {
+    fn start(&mut self, seq: i64) -> Result<Option<Start>, End> {
         let looked = self.looked.clone();
-        self.with(move |s| {
+        let step = move |s: &mut Store| {
             let c = change(s, seq)?;
             let book = s.data.books.iter().find(|b| b.id == c.book)?.href.clone();
             let earlier = !c.sent.is_empty();
@@ -452,11 +473,18 @@ impl<D: Desk> Run<'_, D> {
                 return Some(Start::Lost);
             }
             s.card_sent(seq);
-            if !s.save() {
-                return Some(Start::Full);
-            }
             Some(Start::Send(Box::new(Job { c: change(s, seq)?.clone(), book, earlier })))
-        })
+        };
+        let mut start = None;
+        self.save(
+            move |s| {
+                let r = step(s);
+                let what = if matches!(r, Some(Start::Send(_))) { Changed::Data } else { Changed::Nothing };
+                (r, what)
+            },
+            |_, r| start = r,
+        )?;
+        Ok(start)
     }
 
     fn give_up(&mut self, job: &Job, why: Why, copy: Option<Copy>) -> Result<Step, End> {
@@ -649,9 +677,9 @@ impl<D: Desk> Run<'_, D> {
                 let saved = desk.with(move |s| {
                     let was = in_data(s);
                     s.take_cards(&id, &g);
-                    s.save_cards() && (in_data(s) == was || s.save())
+                    s.draft(if in_data(s) == was { Changed::Cards } else { Changed::Both })
                 });
-                end = match saved {
+                end = match saved.map(Draft::write) {
                     Some(true) => None,
                     Some(false) => Some(full()),
                     None => Some(End::Quiet),
@@ -677,22 +705,24 @@ impl<D: Desk> Run<'_, D> {
         let whole = out.whole();
         self.short |= !whole;
         self.news |= !out.removed.is_empty();
-        let saved = self.with(move |s| {
+        let step = move |s: &mut Store| {
             let same = (&b.ctag, &b.sync_token) == (&out.ctag, &out.sync_token) && out.removed.is_empty();
             let flags = s.cards.contacts.iter().any(|c| c.book == b.id && c.unseen) || s.data.card_changes.iter().any(|c| c.book == b.id && c.unseen);
             let was = in_data(s);
             if !same || flags {
                 s.take_cards(&b.id, &out);
                 s.set_book_state(&b.id, (&b.ctag, &b.sync_token), &out);
-                if !s.save_cards() {
-                    return false;
-                }
             }
-            (in_data(s) == was && s.data.last_contact == last) || s.save()
-        })?;
-        if !saved {
-            return Err(full());
-        }
+            let data = in_data(s) != was || s.data.last_contact != last;
+            let what = match (!same || flags, data) {
+                (true, true) => Changed::Both,
+                (true, false) => Changed::Cards,
+                (false, true) => Changed::Data,
+                (false, false) => Changed::Nothing,
+            };
+            ((), what)
+        };
+        self.save(step, |_, ()| {})?;
         if self.desk.allowed() { Ok(whole) } else { Err(End::Quiet) }
     }
 }

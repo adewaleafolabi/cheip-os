@@ -1,6 +1,7 @@
 //! Note ed eventi salvati in JSON nella cartella dati dell'utente.
 
 use crate::caldav::RemoteCal;
+use crate::drafts::Changed;
 use crate::ics::IcsEvent;
 use crate::vcard::{Edit, Shown};
 use serde::{Deserialize, Serialize};
@@ -712,6 +713,8 @@ pub struct Store {
     /// The contacts the accounts' servers have, in a file of their own
     /// (`save_cards`). Changed only by the functions in `cards.rs`
     pub cards: Cards,
+    /// Which state each file holds (`drafts`)
+    pub(crate) files: crate::drafts::Files,
     /// how often it was saved
     #[cfg(test)]
     pub saves: std::cell::Cell<usize>,
@@ -742,6 +745,7 @@ impl Store {
             path: Some(path),
             data,
             cards: Cards::default(),
+            files: Default::default(),
             #[cfg(test)]
             saves: Default::default(),
         };
@@ -770,6 +774,7 @@ impl Store {
             path: None,
             data,
             cards: Cards::default(),
+            files: Default::default(),
             #[cfg(test)]
             saves: Default::default(),
         };
@@ -778,32 +783,16 @@ impl Store {
         st
     }
 
-    /// data.json only: `save_cards` writes the accounts' contacts. False when
-    /// it could not be written: the file is as it was
+    /// data.json: `save_cards` writes the accounts' contacts. When a sync has
+    /// changed those and not written them yet, they go first. False when
+    /// data.json could not be written: the file is as it was
     pub fn save(&self) -> bool {
-        #[cfg(test)]
-        self.saves.set(self.saves.get() + 1);
-        let Some(path) = &self.path else { return true };
-        if let Some(dir) = path.parent() {
-            let _ = fs::create_dir_all(dir);
-        }
-        // Scrittura atomica: un crash a metà non corrompe le note
-        let tmp = path.with_extension("json.tmp");
-        // and on the card for real before the rename (sync): settings survive
-        // a power off or a crash right after a change
-        let Ok(s) = serde_json::to_string_pretty(&self.data) else { return false };
-        let ok = fs::File::create(&tmp).and_then(|mut f| {
-            use std::io::Write;
-            f.write_all(s.as_bytes())?;
-            f.sync_all()
-        });
-        if ok.is_err() || fs::rename(&tmp, path).is_err() {
-            return false;
-        }
-        if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
-            let _ = dir.sync_all();
-        }
-        true
+        self.draft(Changed::Data).write_each()
+    }
+
+    /// None: the text could not be made
+    pub(crate) fn data_text(&self) -> Option<Vec<u8>> {
+        serde_json::to_vec_pretty(&self.data).ok()
     }
 
     pub fn upsert_note(&mut self, id: i32, title: &str, body: &str, now: i64) -> i32 {
@@ -1375,8 +1364,10 @@ impl Store {
     /// Conversazioni: (numero, ultimo messaggio, non letti), dalla più recente
     pub fn threads(&self) -> Vec<(String, Message, usize)> {
         let mut out: Vec<(String, Message, usize)> = Vec::new();
+        let mut at = HashMap::new();
         for m in &self.data.messages {
-            match out.iter_mut().find(|(n, _, _)| same_number(n, &m.number)) {
+            let i = number_key(&m.number).map_or(out.len(), |k| *at.entry(k).or_insert(out.len()));
+            match out.get_mut(i) {
                 Some(t) => {
                     if m.ts >= t.1.ts {
                         t.1 = m.clone();

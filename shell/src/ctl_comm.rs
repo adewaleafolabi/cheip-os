@@ -582,38 +582,40 @@ fn fill_phone(ui: &AppWindow, st: &State) {
 }
 
 pub fn push_threads(ui: &AppWindow, st: &State) {
-    let now = Local::now().naive_local();
     let m = ui.global::<Msg>();
     m.set_modem_ok(st.modem_ok);
-    let q = m.get_query().trim().to_lowercase();
-    let digits: String = q.chars().filter(|c| c.is_ascii_digit()).collect();
-    let hit = |number: &str| {
-        q.is_empty()
-            || name_or_number(st, number).to_lowercase().contains(&q)
-            || (!digits.is_empty() && number.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits))
-            || st.store.data.messages.iter().any(|x| crate::store::same_number(&x.number, number) && x.text.to_lowercase().contains(&q))
-    };
-    m.set_threads(model(
-        st.store
-            .threads()
-            .into_iter()
-            .filter(|(number, _, _)| hit(number))
-            .map(|(number, last, unread)| {
-                let name = name_or_number(st, &number);
-                let selected = st.msg_sel.iter().any(|n| crate::store::same_number(n, &number));
-                ThreadRow {
-                    initial: initial(&name),
-                    name: name.into(),
-                    number: number.into(),
-                    last: one_line(&if last.state == "failed" { format!("Not sent: {}", last.text) } else if last.outgoing { format!("You: {}", last.text) } else { last.text }).into(),
-                    when: when(last.ts, now).into(),
-                    unread: unread as i32,
-                    selected,
-                }
-            })
-            .collect(),
-    ));
+    m.set_threads(model(thread_rows(st, &m.get_query(), Local::now().naive_local())));
     push_sel(ui, st);
+}
+
+/// The conversations that have `query` in the name, the number or a text.
+/// What is looked up is looked up once for all of them: there can be
+/// thousands of contacts and messages
+fn thread_rows(st: &State, query: &str, now: chrono::NaiveDateTime) -> Vec<ThreadRow> {
+    let q = query.trim().to_lowercase();
+    let typed = digits(&q);
+    let threads = st.store.threads();
+    let names = st.store.names_of(threads.iter().map(|t| t.0.as_str()));
+    let picked: HashSet<_> = st.msg_sel.iter().filter_map(|n| number_key(n)).collect();
+    let said: HashSet<_> = st.store.data.messages.iter().filter(|x| !q.is_empty() && x.text.to_lowercase().contains(&q)).filter_map(|x| number_key(&x.number)).collect();
+    threads
+        .into_iter()
+        .filter_map(|(number, last, unread)| {
+            let key = number_key(&number);
+            let is_in = |set: &HashSet<_>| key.as_ref().is_some_and(|k| set.contains(k));
+            let name = key.as_ref().and_then(|k| names.get(k).copied()).unwrap_or(&number);
+            let hit = q.is_empty() || name.to_lowercase().contains(&q) || (!typed.is_empty() && digits(&number).contains(&typed)) || is_in(&said);
+            hit.then(|| ThreadRow {
+                initial: initial(name),
+                name: name.into(),
+                number: number.as_str().into(),
+                last: one_line(&if last.state == "failed" { format!("Not sent: {}", last.text) } else if last.outgoing { format!("You: {}", last.text) } else { last.text }).into(),
+                when: when(last.ts, now).into(),
+                unread: unread as i32,
+                selected: is_in(&picked),
+            })
+        })
+        .collect()
 }
 
 /// A text as one line for the list of conversations: operators send texts
@@ -1572,6 +1574,37 @@ mod tests {
     fn leaves(s: &mut Store, book: &str) {
         let at = s.data.books.iter().find(|b| b.id == book).unwrap().href.clone() + "1.vcf";
         s.take_cards(book, &SyncOut { removed: vec![at], ..Default::default() });
+    }
+
+    /// The rows say the same as looking up each number by itself
+    #[test]
+    fn conversations_know_their_contacts() {
+        let mut s = Store::memory(Data::default());
+        let b = account(&mut s, "Home", &[("Personal", true)]);
+        // one number for two, one with and without its country, a foreign one
+        arrives(&mut s, &b[0], "Zoe", &[("+39 333 1234567", "mobile")]);
+        add(&mut s, "Ada", &["333 1234567"], "");
+        arrives(&mut s, &b[0], "Bea", &[("02 555 0102", "home"), ("+44 20 7946 0958", "work")]);
+        add(&mut s, "Bank", &["ALERTS"], "");
+        let numbers = ["3331234567", "+39 333 1234567", "0039 02 5550102", "+442079460958", "+44 20 7946 0959", "Alerts", "Post", "", ""];
+        s.data.messages = numbers.iter().enumerate().map(|(i, n)| Message { number: n.to_string(), text: format!("Text {i}"), ts: i as i64, ..Default::default() }).collect();
+        s.data.messages[0].text = "Hello".into();
+        s.data.messages[4].text = "The Parcel is here".into();
+        let now = Local::now().naive_local();
+        let mut st = State::new(s, now, false);
+        st.msg_sel = vec!["333 1234567".into(), "post".into()];
+        let rows = |st: &State, q: &str| thread_rows(st, q, now);
+        let all = rows(&st, "");
+        // two without a number are not one conversation
+        assert_eq!(all.len(), 8);
+        for r in &all {
+            assert_eq!(r.name, name_or_number(&st, &r.number), "{}", r.number);
+            assert_eq!(r.selected, st.msg_sel.iter().any(|n| same_number(n, &r.number)), "{}", r.number);
+        }
+        let found = |q: &str| rows(&st, q).iter().map(|r| r.name.to_string()).collect::<Vec<_>>();
+        assert_eq!(all.iter().filter(|r| r.name == "Ada" && r.last == "Text 1" && r.unread == 2).count(), 1);
+        assert_eq!((found(" ada"), found("parcel"), found("0958"), found("nobody")), (vec!["Ada".into()], vec!["+44 20 7946 0959".into()], vec!["Bea".into()], vec![]));
+        assert_eq!(found("hello"), ["Ada"], "in an older text too");
     }
 
     #[test]

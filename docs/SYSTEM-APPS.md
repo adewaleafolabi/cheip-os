@@ -19,7 +19,7 @@ for a change to an app and for a new app.
 | Maps | `apps/maps/ui/app.slint` | `apps/maps/src/`, tied to the system in `shell/src/ctl_maps.rs` |
 | Code | `apps/code/ui/app.slint` | `apps/code/src/` (`buffer.rs` the text, `syntax.rs` the colours, `lint.rs` the problems, `ai.rs` the assistant, `term.rs` the terminal), tied to the system in `shell/src/ctl_code.rs` |
 | Calculator | `shell/ui/calculator.slint` | `apps/calc/` |
-| Phone | `shell/ui/phone.slint` | `shell/src/ctl_comm.rs`, `shell/src/modem.rs` |
+| Phone, with Contacts | `shell/ui/phone.slint` | `shell/src/ctl_comm.rs`, `shell/src/modem.rs`, `shell/src/vcard.rs` (reading and writing contact cards, .vcf files), CardDAV accounts in `shell/src/cards.rs` (the contacts and the changes that wait), `drafts.rs` (how they are saved), `contactsync.rs`, and with Calendar `dav.rs`, `caldav.rs`, `accounts.rs`, `ctl_caldav.rs`. Phone has the Network permission for these accounts only |
 | Messages | `shell/ui/messages.slint` | `shell/src/ctl_comm.rs` |
 | Files | `shell/ui/files.slint` | `shell/src/ctl_files.rs` |
 | Camera | `shell/ui/screens.slint` (Camera) | `shell/src/ctl_camera.rs`, `shell/src/camera.rs` |
@@ -31,7 +31,7 @@ for a change to an app and for a new app.
 | Weather | `shell/ui/weather.slint` | `shell/src/ctl_weather.rs` |
 | Store | `shell/ui/store.slint` | `shell/src/ctl_store.rs` |
 | Detox | `shell/ui/detox.slint` | `shell/src/ctl_detox.rs` |
-| Settings | `shell/ui/settings.slint` | `shell/src/ctl_settings.rs`, `shell/src/ctl_accounts.rs` (calendar accounts) |
+| Settings | `shell/ui/settings.slint` | `shell/src/ctl_settings.rs`, `shell/src/ctl_accounts.rs`, `shell/src/account_words.rs` (accounts) |
 | Games (2048, Tower) | `shell/ui/games.slint` | `shell/src/ctl_games.rs` |
 
 ## The rules every app follows

@@ -6,6 +6,7 @@
 //! can be lost or doubled unseen.
 
 use super::*;
+use crate::drafts::tests::STOP;
 use std::path::PathBuf;
 
 struct Rng(u64);
@@ -59,27 +60,38 @@ impl Desk for World {
             return None;
         }
         self.life.set(self.life.get() - 1);
+        // a step is saved after it, on the sync's own thread: the person or
+        // a message can come first
+        let between = || {
+            if !self.calm.get() && self.r.borrow_mut().one_in(15) {
+                match self.below(2) {
+                    0 => self.on_the_phone(),
+                    _ => drop(self.store.borrow().save()),
+                }
+            }
+        };
         if self.life.get() != 0 {
-            return Some(f(&mut self.store.borrow_mut()));
+            let r = f(&mut self.store.borrow_mut());
+            between();
+            return Some(r);
         }
-        // the phone stops: before this step, after it, or between the files
+        // the phone stops: before this step, before its files are written,
+        // between them or after them
         self.dead.set(true);
-        let what = self.r.borrow_mut().below(3);
-        if what > 0 {
-            let data = self.dir.join("data.json");
-            let before = std::fs::read(&data).unwrap();
-            let waits = |s: &Store| s.data.card_changes.iter().map(|c| tag(&c.title)).collect::<BTreeSet<_>>();
-            let had = waits(&self.store.borrow());
-            f(&mut self.store.borrow_mut());
-            // what this step had to say is lost with it
-            for t in had.difference(&waits(&self.store.borrow())) {
-                self.typed.borrow_mut().remove(t);
-            }
-            if what == 2 {
-                std::fs::write(data, before).unwrap();
-            }
+        let what = self.r.borrow_mut().below(4);
+        if what == 0 {
+            return None;
         }
-        None
+        let waits = |s: &Store| s.data.card_changes.iter().map(|c| tag(&c.title)).collect::<BTreeSet<_>>();
+        let had = waits(&self.store.borrow());
+        let r = f(&mut self.store.borrow_mut());
+        // what this step had to say is lost with it
+        for t in had.difference(&waits(&self.store.borrow())) {
+            self.typed.borrow_mut().remove(t);
+        }
+        between();
+        STOP.with(|s| s.set(Some(what - 1)));
+        Some(r)
     }
     fn go_on(&self) -> bool {
         if !self.calm.get() && self.r.borrow_mut().one_in(25) {
@@ -101,6 +113,10 @@ impl Http for World {
     fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Resp, String> {
         if self.calm.get() {
             return self.server.send(method, url, headers, body);
+        }
+        // nothing leaves a phone that stopped
+        if self.dead.get() {
+            return Err("Connection Failed".into());
         }
         let write = matches!(method, "PUT" | "DELETE");
         let what = self.r.borrow_mut().below(if write { 24 } else { 60 });
@@ -237,7 +253,12 @@ impl World {
             } else {
                 let e = self.change(had);
                 s.save_person(*id, &book, e.clone()).unwrap();
-                self.type_in(t, e.shown());
+                self.type_in(t.clone(), e.shown());
+                // typed back to what the server has: nothing waits, and when
+                // it is deleted there nobody has to be told
+                if s.cards.contacts.iter().any(|c| c.id == *id) && !s.data.card_changes.iter().any(|c| c.contact == *id) {
+                    self.typed.borrow_mut().remove(&t);
+                }
             }
         }
         s.save();
@@ -292,6 +313,7 @@ impl World {
         self.toasts.borrow_mut().extend(o.toasts.clone());
         assert_ne!(o.error.as_deref(), Some("Something in this account could not be read"), "a panic");
         self.life.set(-1);
+        STOP.with(|s| s.set(None));
         if self.dead.replace(false) || (!self.calm.get() && self.below(8) == 0) {
             *self.store.borrow_mut() = Store::open(self.dir.clone());
         }
@@ -368,7 +390,9 @@ fn run(seeds: std::ops::Range<u64>) {
         // a list of changes does not tell that a new card of ours, kept
         // under an address the phone never saw, was deleted since: a whole
         // list does
-        w.store.borrow_mut().compare_all(BOOK);
+        // (the first list of books can be lost with a stop: then it is not b1)
+        let books: Vec<String> = w.store.borrow().data.books.iter().map(|b| b.id.clone()).collect();
+        books.iter().for_each(|b| w.store.borrow_mut().compare_all(b));
         for _ in 0..4 {
             w.sync();
         }

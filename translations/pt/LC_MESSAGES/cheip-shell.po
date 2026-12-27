@@ -382,19 +382,19 @@ msgstr "Parar"
 msgid "Snooze"
 msgstr "Soneca"
 
-#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1448
+#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1450
 msgid "Home"
 msgstr ""
 
-#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1449
+#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1451
 msgid "Work"
 msgstr ""
 
-#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1450
+#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1452
 msgid "Other"
 msgstr ""
 
-#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1451
+#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1453
 msgid "Mobile"
 msgstr ""
 
@@ -4210,15 +4210,15 @@ msgstr ""
 msgid "No network"
 msgstr ""
 
-#: shell/src/calsync.rs:78 shell/src/calsync.rs:702 shell/src/contactsync.rs:292
+#: shell/src/calsync.rs:78 shell/src/calsync.rs:702 shell/src/contactsync.rs:312
 msgid "The server did not answer"
 msgstr ""
 
-#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:214
+#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:218
 msgid "“%1” could not be changed on the server."
 msgstr ""
 
-#: shell/src/calsync.rs:321 shell/src/contactsync.rs:213 shell/src/contactsync.rs:252
+#: shell/src/calsync.rs:321 shell/src/contactsync.rs:217 shell/src/contactsync.rs:256
 msgid "“%1” could not be saved to %2. It is kept on this phone."
 msgstr ""
 
@@ -4226,15 +4226,15 @@ msgstr ""
 msgid "“%1” could not be moved to %2. It is back in %3."
 msgstr ""
 
-#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:229
+#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:233
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr ""
 
-#: shell/src/calsync.rs:422 shell/src/contactsync.rs:221 shell/src/ctl_caldav.rs:1210
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:225 shell/src/ctl_caldav.rs:1210
 msgid "“%1” was deleted on the server."
 msgstr ""
 
-#: shell/src/calsync.rs:439 shell/src/contactsync.rs:229
+#: shell/src/calsync.rs:439 shell/src/contactsync.rs:233
 msgid "The server does not delete “%1” yet. It is tried again."
 msgstr ""
 
@@ -4262,27 +4262,27 @@ msgstr ""
 msgid "On this phone"
 msgstr ""
 
-#: shell/src/contactsync.rs:212 shell/src/ctl_caldav.rs:1208
+#: shell/src/contactsync.rs:216 shell/src/ctl_caldav.rs:1208
 msgid "“%1” was changed on the server. The server copy is kept."
 msgstr ""
 
-#: shell/src/contactsync.rs:250
+#: shell/src/contactsync.rs:254
 msgid "“%1” could not be removed from %2: that address book is no longer on the server."
 msgstr ""
 
-#: shell/src/contactsync.rs:254
+#: shell/src/contactsync.rs:258
 msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
 msgstr ""
 
-#: shell/src/contactsync.rs:345 shell/src/ctl_caldav.rs:1007
+#: shell/src/contactsync.rs:365 shell/src/ctl_caldav.rs:1007
 msgid "No contacts found at this address"
 msgstr ""
 
-#: shell/src/contactsync.rs:353
+#: shell/src/contactsync.rs:373
 msgid "The server lists no address books for this account"
 msgstr ""
 
-#: shell/src/contactsync.rs:701
+#: shell/src/contactsync.rs:731
 msgid "The contacts could not be saved on the phone"
 msgstr ""
 
@@ -4766,75 +4766,75 @@ msgstr ""
 msgid "Outgoing"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:969
+#: shell/src/ctl_comm.rs:971
 msgid "Import contacts"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:983
+#: shell/src/ctl_comm.rs:985
 msgid "Saved in Documents: %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:984 shell/src/ctl_mail.rs:679
+#: shell/src/ctl_comm.rs:986 shell/src/ctl_mail.rs:679
 msgid "Could not save the file"
 msgstr "Não foi possível salvar o arquivo"
 
-#: shell/src/ctl_comm.rs:1147
+#: shell/src/ctl_comm.rs:1149
 msgid "Modem not available, message not sent"
 msgstr "Modem indisponível, mensagem não enviada"
 
-#: shell/src/ctl_comm.rs:1169
+#: shell/src/ctl_comm.rs:1171
 msgid "Sending failed"
 msgstr "Falha no envio"
 
-#: shell/src/ctl_comm.rs:1269
+#: shell/src/ctl_comm.rs:1271
 msgid "Message copied"
 msgstr "Mensagem copiada"
 
-#: shell/src/ctl_comm.rs:1269
+#: shell/src/ctl_comm.rs:1271
 msgid "Messages copied"
 msgstr "Mensagens copiadas"
 
-#: shell/src/ctl_comm.rs:1440 shell/src/ctl_comm.rs:1463
+#: shell/src/ctl_comm.rs:1442 shell/src/ctl_comm.rs:1465
 msgid "No contacts in this file"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1442
+#: shell/src/ctl_comm.rs:1444
 msgid "Contacts in this file: %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1472
+#: shell/src/ctl_comm.rs:1474
 msgid "Contacts added: %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1474
+#: shell/src/ctl_comm.rs:1476
 msgid "Contacts added: %1, already there: %2"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:942
+#: shell/src/ctl_comm.rs:944
 msgid "This address book cannot be changed any more. The contact is kept on this phone"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:947
+#: shell/src/ctl_comm.rs:949
 msgid "This address book cannot be changed any more"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:953
+#: shell/src/ctl_comm.rs:955
 msgid "This contact is no longer there. Save again to add it as a new one"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:978
+#: shell/src/ctl_comm.rs:980
 msgid "No contacts to export"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1016
+#: shell/src/ctl_comm.rs:1018
 msgid "Number blocked"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1018
+#: shell/src/ctl_comm.rs:1020
 msgid "Number unblocked"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1289
+#: shell/src/ctl_comm.rs:1291
 msgid "SIM unlocked"
 msgstr "SIM desbloqueado"
 
@@ -5570,11 +5570,11 @@ msgstr "Sem conexão com o serviço de clima. Mostrando a última previsão"
 msgid "No GPS signal yet. Try outside or near a window, then tap again"
 msgstr "Ainda sem sinal de GPS. Tente ao ar livre ou perto de uma janela e toque de novo"
 
-#: shell/src/lib.rs:146
+#: shell/src/lib.rs:147
 msgid "Sesto Calende"
 msgstr "Sesto Calende"
 
-#: shell/src/lib.rs:147
+#: shell/src/lib.rs:148
 msgid "Mostly sunny"
 msgstr "Sol com poucas nuvens"
 

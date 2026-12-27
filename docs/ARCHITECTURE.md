@@ -29,7 +29,8 @@ Rust + Slint. The UI is in `shell/ui/*.slint`, the logic in `shell/src/`.
 | `modem.rs`, `voice.rs` | ModemManager (calls, SMS, SIM, data, GPS) and the call audio path |
 | `ctl_browser.rs`, `ctl_pick.rs` | the browser's tabs, downloads and text selection; the file picker shared by the browser and Linux apps (`system/portal`) |
 | `update.rs` | update channels and manifest |
-| `store.rs` | the user's data (notes, contacts, settings) in JSON |
+| `store.rs` | the user's data (notes, contacts, settings) in JSON: data.json |
+| `cards.rs`, `drafts.rs` | contacts by id and those of accounts (cards.json); both files written in the right order, also from another thread |
 | `vendor/` | patched Slint backend: Skia and FemtoVG straight to the MDP display pipe, frame stats |
 
 Rendering: Skia (GPU) first, FemtoVG if Skia fails, CPU only after two
