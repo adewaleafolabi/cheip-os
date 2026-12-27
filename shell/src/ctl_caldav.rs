@@ -39,7 +39,7 @@ pub enum Part {
     Contacts,
 }
 
-const PARTS: [Part; 2] = [Part::Calendar, Part::Contacts];
+pub const PARTS: [Part; 2] = [Part::Calendar, Part::Contacts];
 
 /// One part of one account, by its id: what syncs at a time
 type Turn = (String, Part);
@@ -140,6 +140,15 @@ impl Turns {
     fn any(&self, part: Part) -> bool {
         self.runs(part) || self.again.keys().any(|t| t.1 == part)
     }
+    /// Some wait and no sync runs, whose end would take them: the state was in
+    /// use then
+    fn left(&self, busy: bool) -> bool {
+        !busy && !self.again.is_empty()
+    }
+    /// Does nothing else of an account of `off` sync, now or with `go`?
+    fn only_these(&self, off: &[Turn], go: &[Turn]) -> bool {
+        off.iter().any(|t| !PARTS.iter().map(|p| (t.0.clone(), *p)).any(|x| !off.contains(&x) && (go.contains(&x) || self.has(&x))))
+    }
     /// How a sync of `turn` ended. `asked`: seconds the server wants to be
     /// left alone, 0 when it did not say
     fn ended(&mut self, turn: &Turn, how: Pause, asked: u64, now: u64) {
@@ -152,19 +161,19 @@ impl Turns {
             self.brakes.remove(turn);
             return;
         }
+        let had = self.brakes.get(turn).map_or(0, |b| b.fails);
+        let (fails, wait) = match how {
+            Pause::Failed => (had + 1, (WAIT_FIRST << had.min(8)).min(WAIT_MOST).max(asked.min(WAIT_ASKED))),
+            // the other part finds out for itself: its server may take it
+            Pause::Password => (had + 1, 0),
+            Pause::None | Pause::Short => (0, WAIT_FIRST),
+        };
+        self.brakes.insert(turn.clone(), Brake { why: how, fails, until: now + wait });
+    }
+    /// The vault has no password for the account: neither part can go
+    fn no_pass(&mut self, account: &str, now: u64) {
         for part in PARTS {
-            // both have the same password
-            if part != turn.1 && how != Pause::Password {
-                continue;
-            }
-            let t = (turn.0.clone(), part);
-            let had = self.brakes.get(&t).map_or(0, |b| b.fails);
-            let (fails, wait) = match how {
-                Pause::Failed => (had + 1, (WAIT_FIRST << had.min(8)).min(WAIT_MOST).max(asked.min(WAIT_ASKED))),
-                Pause::Password => (had + 1, 0),
-                Pause::None | Pause::Short => (0, WAIT_FIRST),
-            };
-            self.brakes.insert(t, Brake { why: how, fails, until: now + wait });
+            self.ended(&(account.into(), part), Pause::Password, 0, now);
         }
     }
     /// The account has a new password: what went wrong with the old one is
@@ -544,6 +553,11 @@ pub fn sync_account(st: &Shared, account: &str, loud: bool) {
     start(st, parts_on(st, account), if loud { By::User } else { By::Itself }, true);
 }
 
+/// Its calendars only, now. Call it with the state free
+pub fn sync_calendars(st: &Shared, account: &str) {
+    start(st, vec![(account.into(), Part::Calendar)], By::Itself, true);
+}
+
 /// The user's "Sync now": a part that syncs already does not do it twice, and
 /// one that waits says now what goes wrong. Call it with the state free
 pub fn sync_now(st: &Shared, account: &str) {
@@ -593,6 +607,10 @@ fn to_look(later: impl Fn(Part) -> bool, minute: bool, free: impl Fn(Part) -> bo
 pub fn catch_up(ui: &crate::AppWindow, st: &Shared) {
     thread_local! { static TICK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
     let n = TICK.with(|t| t.replace(t.get().wrapping_add(1)));
+    let left = turns().left(BUSY.load(Ordering::SeqCst));
+    if left {
+        start_next(st);
+    }
     let free = |p| !standby() && ui.global::<crate::Shell>().get_screen() != crate::ScreenId::Lock && vault_open() && allowed(p);
     let parts = to_look(|p| later(p).load(Ordering::SeqCst), n % 60 == 59, free, BUSY.load(Ordering::SeqCst));
     if parts.is_empty() {
@@ -669,8 +687,9 @@ fn start(st: &Shared, ids: Vec<Turn>, by: By, must: bool) {
     let (ids, off): (Vec<Turn>, Vec<Turn>) = ids.into_iter().partition(|t| allowed(t.1));
     if !off.is_empty() {
         if loud {
-            let (gone, parts): (Vec<Part>, Vec<Part>) = off.iter().map(|t| t.1).partition(|p| *p == Part::Calendar && controller::removed("calendar"));
-            if !gone.is_empty() {
+            let (gone, off): (Vec<Turn>, Vec<Turn>) = off.iter().cloned().partition(|t| t.1 == Part::Calendar && controller::removed("calendar"));
+            let parts: Vec<Part> = off.iter().map(|t| t.1).collect();
+            if turns().only_these(&gone, &ids) {
                 tell(tr("Calendar is not installed. Get it again from the Store"));
             }
             if !parts.is_empty() {
@@ -717,8 +736,7 @@ fn start(st: &Shared, ids: Vec<Turn>, by: By, must: bool) {
     let (with, none) = with_pass(there, open, crate::accounts::pass);
     if !none.is_empty() {
         for id in &none {
-            // of either part: it holds both
-            turns().ended(&(id.clone(), Part::Calendar), Pause::Password, 0, clock());
+            turns().no_pass(id, clock());
         }
         if let Ok(mut s) = st.try_borrow_mut() {
             if ask_pass(&mut s.store, &none) {
@@ -771,8 +789,7 @@ impl Job {
         let a = &self.account;
         let site = match self.part {
             Part::Calendar => calsync::server_url(&a.server),
-            Part::Contacts if a.card_server.is_empty() => crate::accounts::card_server(&a.user, &a.server),
-            Part::Contacts => calsync::server_url(&a.card_server),
+            Part::Contacts => crate::accounts::card_url(a),
         };
         Basic::new(a.user.clone(), self.pass.clone(), site)
     }
@@ -792,22 +809,23 @@ fn line_up(with: Vec<(Account, String)>, ids: &[Turn]) -> Vec<Job> {
     PARTS.into_iter().flat_map(of).filter(|j| ids.contains(&j.turn())).collect()
 }
 
-/// What to say of an account whose sync failed. The part is named only when
-/// it could be the other one: a password is for both
-fn failed_text(a: &Account, went: &[(Part, Pause, String)]) -> Vec<String> {
-    let same = went.len() > 1 && went.iter().all(|w| w.2 == went[0].2);
-    let mut out: Vec<String> = Vec::new();
-    for (part, how, e) in went {
-        let name = match part {
-            Part::Calendar => tr("Calendar"),
-            Part::Contacts => tr("Contacts"),
-        };
-        let text = if same || *how == Pause::Password || !(a.cal && a.contacts) { format!("{}: {e}", called(a)) } else { format!("{} ({name}): {e}", called(a)) };
-        if !out.contains(&text) {
-            out.push(text);
-        }
+/// What to say of an account when its last part is done and these failed. The
+/// part is named when it could be the other one
+fn failed_text(a: &Account, went: &[(Part, String)]) -> Vec<String> {
+    match went {
+        [(_, one), (_, two)] if one == two => vec![format!("{}: {one}", called(a))],
+        _ if !(a.cal && a.contacts) => went.iter().map(|(_, e)| format!("{}: {e}", called(a))).collect(),
+        _ => went
+            .iter()
+            .map(|(part, e)| {
+                let name = match part {
+                    Part::Calendar => tr("Calendar"),
+                    Part::Contacts => tr("Contacts"),
+                };
+                format!("{} ({name}): {e}", called(a))
+            })
+            .collect(),
     }
-    out
 }
 
 /// Does the jobs one by one. `sync` gives how one ended, and how many seconds
@@ -815,15 +833,16 @@ fn failed_text(a: &Account, went: &[(Part, Pause, String)]) -> Vec<String> {
 /// something to send now
 fn work(jobs: Vec<Job>, loud: bool, go_on: impl Fn(Part) -> bool, sync: impl Fn(&Job) -> (Outcome, u64), say: impl Fn(Vec<String>)) -> BTreeSet<String> {
     let mut more = BTreeSet::new();
-    let mut failed: BTreeMap<String, Vec<(Part, Pause, String)>> = BTreeMap::new();
-    // their password was not taken: many tries can lock an account
-    let mut wrong = BTreeSet::new();
+    // what is still to be said of an account, and what was
+    let mut failed: BTreeMap<String, Vec<(Part, String)>> = BTreeMap::new();
+    let mut said: BTreeMap<String, String> = BTreeMap::new();
+    let no_network = calsync::error_text(&DavError::Net("Connection Failed".into()));
     let mut jobs = VecDeque::from(jobs);
     while let Some(j) = jobs.pop_front() {
         let (turn, id) = (j.turn(), &j.account.id);
         if !go_on(j.part) {
             put_off([turn.clone()]);
-        } else if !wrong.contains(id) {
+        } else {
             if j.part == Part::Calendar {
                 more.remove(id);
             }
@@ -831,18 +850,21 @@ fn work(jobs: Vec<Job>, loud: bool, go_on: impl Fn(Part) -> bool, sync: impl Fn(
             say(out.toasts);
             more.extend(out.more);
             match out.error {
-                Some(e) => failed.entry(id.clone()).or_default().push((j.part, out.next, e)),
+                // the contacts can take long. No part is named, as they may
+                // fail alike; no network is the same for both, and soon known
+                Some(e) if loud && e != no_network && jobs.iter().any(|x| x.account.id == *id && go_on(x.part)) => {
+                    say(vec![format!("{}: {e}", called(&j.account))]);
+                    said.insert(id.clone(), e);
+                }
+                Some(e) if said.get(id) == Some(&e) => {}
+                Some(e) => failed.entry(id.clone()).or_default().push((j.part, e)),
                 // the screen went off in the middle
                 None if !go_on(j.part) => put_off([turn.clone()]),
                 None => {}
             }
-            if out.next == Pause::Password {
-                wrong.insert(id.clone());
-            }
             turns().ended(&turn, out.next, asked, clock());
         }
         turns().now.remove(&turn);
-        // with its last one: the two can have failed alike
         if !jobs.iter().any(|x| x.account.id == *id) {
             if let Some(went) = failed.remove(id).filter(|_| loud) {
                 say(failed_text(&j.account, &went));
@@ -873,6 +895,15 @@ fn run(jobs: Vec<Job>, loud: bool) {
 #[cfg(not(feature = "native"))]
 fn run(_jobs: Vec<Job>, _loud: bool) {}
 
+/// Those that were asked for while one ran. With the state in use they stay,
+/// for `catch_up`
+fn start_next(st: &Shared) {
+    let next = st.try_borrow().map(|s| turns().next(&s.store.data.accounts, clock()));
+    if let Ok((ids, loud)) = next {
+        start(st, ids, if loud { By::User } else { By::Change }, true);
+    }
+}
+
 /// The end of a sync, however it ended: the next one can start
 struct End;
 
@@ -887,10 +918,7 @@ impl Drop for End {
         BUSY.store(false, Ordering::SeqCst);
         let _ = slint::invoke_from_event_loop(|| {
             if let Some(st) = controller::shared() {
-                let next = st.try_borrow().map(|s| turns().next(&s.store.data.accounts, clock()));
-                if let Ok((ids, loud)) = next {
-                    start(&st, ids, if loud { By::User } else { By::Change }, true);
-                }
+                start_next(&st);
             }
             if let Some(ui) = controller::ui_handle() {
                 crate::ctl_cal::show_busy(&ui);
@@ -900,25 +928,37 @@ impl Drop for End {
     }
 }
 
-/// What a server has for an account. A part that was not found, or may not
-/// use the network, says why
+/// What a server has for an account. A part that was not found, did not take
+/// the password or may not use the network says why; one that `check` was not
+/// asked for has an empty error
 pub struct Checked {
     pub calendars: Result<Found, String>,
     /// `Found::calendars` holds the address books
     pub books: Result<Found, String>,
 }
 
-/// Looks for an account's calendars and address books before it is added,
-/// each with the permission of its own app. `done` is called on the interface
-/// thread; its error is for both: a wrong password, no network, no permission.
+impl Checked {
+    /// Did a server take the password? The error is that of `part`
+    pub fn took(self, part: Part) -> Result<Found, String> {
+        let (one, other) = match part {
+            Part::Calendar => (self.calendars, self.books),
+            Part::Contacts => (self.books, self.calendars),
+        };
+        one.or_else(|e| other.map_err(|_| e))
+    }
+}
+
+/// Looks for these parts of an account, before it is added or gets a new
+/// password, each with the permission of its own app. `done` is called on the
+/// interface thread; its error is for all: a wrong password, no network, no
+/// permission. That only the contacts refuse a password is in `books`.
 /// Keep `calsync::server_url(&server)` as the account's server, and
 /// `accounts::card_server` as the one of its contacts
-pub fn check(server: String, user: String, pass: String, done: impl FnOnce(Result<Checked, String>) + Send + 'static) {
-    let parts: Vec<Part> = PARTS.into_iter().filter(|p| permitted(*p)).collect();
+pub fn check(server: String, user: String, pass: String, parts: Vec<Part>, done: impl FnOnce(Result<Checked, String>) + Send + 'static) {
     crate::bg(move || {
         let site = calsync::server_url(&server);
         let cards = crate::accounts::card_server(&user, &server);
-        let r = look_for(&parts, site == cards, |part| match part {
+        let r = look_for(&parts, permitted, site == cards, |part| match part {
             Part::Calendar => find(part, &site, &user, &pass),
             Part::Contacts => find(part, &cards, &user, &pass),
         });
@@ -926,18 +966,20 @@ pub fn check(server: String, user: String, pass: String, done: impl FnOnce(Resul
     });
 }
 
-/// Asks for these parts, one after the other. Not again with a password that
-/// was wrong, nor (`one_server`) where nobody answers: it would take as long
+/// Asks for these parts, one after the other. Not for the contacts when the
+/// calendars did not take the password, nor (`one_server`) where nobody answers: it would take as long
 /// once more
-fn look_for(parts: &[Part], one_server: bool, find: impl Fn(Part) -> Result<Found, DavError>) -> Result<Checked, String> {
-    if parts.is_empty() {
-        return Err(no_perm(&PARTS));
+fn look_for(parts: &[Part], may: impl Fn(Part) -> bool, one_server: bool, find: impl Fn(Part) -> Result<Found, DavError>) -> Result<Checked, String> {
+    if !parts.iter().any(|p| may(*p)) {
+        return Err(no_perm(parts));
     }
     let mut got: Vec<(Part, Result<Found, DavError>)> = Vec::new();
-    for &part in parts {
+    for part in parts.iter().copied().filter(|p| may(*p)) {
         let down = got.iter().filter_map(|g| g.1.as_ref().err()).find(|e| one_server && calsync::stops(e, &mut true)).cloned();
         let r = down.map_or_else(|| find(part), Err);
-        if let Err(e @ DavError::Auth) = &r {
+        // calendars that answered took it: then this is the contacts' own trouble
+        let taken = got.iter().any(|g| matches!(g.1, Ok(_) | Err(DavError::NotFound)));
+        if let Some(e @ DavError::Auth) = r.as_ref().err().filter(|_| !taken) {
             return Err(calsync::error_text(e));
         }
         got.push((part, r));
@@ -947,7 +989,8 @@ fn look_for(parts: &[Part], one_server: bool, find: impl Fn(Part) -> Result<Foun
         return Err(calsync::error_text(e));
     }
     let mut take = |part| match got.iter().position(|g| g.0 == part).map(|i| got.swap_remove(i).1) {
-        None => Err(no_perm(&[part])),
+        None if parts.contains(&part) => Err(no_perm(&[part])),
+        None => Err(String::new()),
         Some(Err(DavError::NotFound)) if part == Part::Contacts => Err(tr("No contacts found at this address")),
         Some(r) => r.map_err(|e| calsync::error_text(&e)),
     };
@@ -1691,27 +1734,29 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_password_holds_both() {
+    fn a_wrong_password_holds_its_own_part() {
         let never = 1_000_000;
         for (one, other) in [(cal("a1"), con("a1")), (con("a1"), cal("a1"))] {
             let mut t = Turns::default();
             t.ended(&one, Pause::Password, 0, 0);
-            for x in [&one, &other] {
-                assert!(!t.may(x, By::Itself, never) && !t.may(x, By::Change, never) && t.may(x, By::User, 0), "{x:?}");
-            }
-            assert!(t.may(&cal("a2"), By::Itself, 0), "another account has another password");
-            // a new one while the other part still runs with the old one
+            assert!(!t.may(&one, By::Itself, never) && !t.may(&one, By::Change, never) && t.may(&one, By::User, 0));
+            assert!(t.may(&other, By::Itself, 0) && t.may(&other, By::Change, 0), "{other:?} may take it");
+            // the other one goes well, again and again: this one still waits
+            t.ended(&other, Pause::None, 0, 0);
+            assert!(!t.may(&one, By::Itself, never));
+            // a new password while the other part still runs with the old one
+            t.ended(&other, Pause::Password, 0, 0);
             t.now.insert(other.clone());
             t.new_pass("a1");
-            assert!(t.may(&one, By::Itself, 0) && t.may(&other, By::Itself, 0));
+            assert!(t.may(&one, By::Itself, 0) && t.may(&other, By::Itself, 0), "a new one frees both");
             t.ended(&other, Pause::Password, 0, 0);
             assert!(t.may(&one, By::Itself, 0) && t.may(&other, By::Itself, 0), "that was the old one");
-            // both, in the same run
-            t.now.extend([one.clone(), other.clone()]);
-            t.new_pass("a1");
-            t.ended(&one, Pause::Password, 0, 0);
-            t.ended(&other, Pause::Password, 0, 0);
-            assert!(t.may(&one, By::Itself, 0) && t.may(&other, By::Itself, 0));
+            // none in the vault: neither can go
+            t.no_pass("a1", 0);
+            for x in [&one, &other] {
+                assert!(!t.may(x, By::Itself, never) && t.may(x, By::User, 0));
+            }
+            assert!(t.may(&cal("a2"), By::Itself, 0));
         }
     }
 
@@ -1839,13 +1884,53 @@ mod tests {
     }
 
     #[test]
-    fn no_second_try_with_a_wrong_password() {
-        let end = |t: &Turn| if *t == cal("w1") { failed("Wrong", Pause::Password) } else { Outcome::default() };
-        let (ran, said) = worked(jobs(&["w1", "w2"]), true, |_| true, end);
-        assert_eq!(ran, [cal("w1"), cal("w2"), con("w2")]);
-        assert_eq!(said, ["Home: Wrong"], "the password is for both");
-        assert!(!turns().may(&con("w1"), By::Itself, clock()));
-        assert!(!turns().has(&con("w1")), "it does not wait for ever");
+    fn each_part_tries_the_password_once() {
+        let wrong = |turns: Vec<Turn>| move |t: &Turn| if turns.contains(t) { failed("Wrong", Pause::Password) } else { Outcome::default() };
+        let all = [cal("w1"), cal("w2"), con("w1"), con("w2")];
+        let (ran, said) = worked(jobs(&["w1", "w2"]), true, |_| true, wrong(vec![cal("w1"), con("w1")]));
+        assert_eq!((ran, said), (all.to_vec(), ids(&["Home: Wrong"])), "said once for both");
+        assert!(!turns().may(&cal("w1"), By::Itself, clock()) && !turns().may(&con("w1"), By::Itself, clock()));
+        let (ran, said) = worked(jobs(&["w3"]), true, |_| true, wrong(vec![con("w3")]));
+        assert_eq!((ran, said), (vec![cal("w3"), con("w3")], ids(&["Home (Contacts): Wrong"])));
+        assert!(turns().may(&cal("w3"), By::Itself, clock()), "calendars that work go on");
+    }
+
+    #[test]
+    fn a_calendars_error_does_not_wait_for_the_contacts() {
+        let order = |e: &'static str| {
+            let log = RefCell::new(Vec::new());
+            let sync = |j: &Job| {
+                log.borrow_mut().push(format!("{:?}", j.part));
+                (if j.part == Part::Calendar { failed(e, Pause::Failed) } else { Outcome::default() }, 0)
+            };
+            work(jobs(&["o1"]), true, |_| true, sync, |t| log.borrow_mut().extend(t));
+            log.into_inner()
+        };
+        assert_eq!(order("Slow"), ["Calendar", "Home: Slow", "Contacts"]);
+        // that is soon known of both
+        assert_eq!(order("No network"), ["Calendar", "Contacts", "Home (Calendar): No network"]);
+    }
+
+    #[test]
+    fn what_is_left_behind_is_taken() {
+        let mut t = Turns::default();
+        assert!(!t.left(false), "nothing waits");
+        t.ask(vec![con("a1")], false);
+        assert!(!t.left(true), "its turn comes when that sync ends");
+        assert!(t.left(false), "nobody else would take it");
+        t.next(&both(&["a1"]), 0);
+        assert!(!t.left(false));
+    }
+
+    #[test]
+    fn a_calendar_that_is_gone_is_said_when_nothing_else_goes() {
+        let mut t = Turns::default();
+        let off = [cal("a1")];
+        assert!(!t.only_these(&off, &[con("a1")]), "the contacts go");
+        assert!(t.only_these(&off, &[con("a2")]) && t.only_these(&off, &[]));
+        assert!(t.only_these(&[cal("a1"), con("a1")], &[]), "neither may");
+        t.now.insert(con("a1"));
+        assert!(!t.only_these(&off, &[]), "they go already");
     }
 
     #[test]
@@ -1858,9 +1943,10 @@ mod tests {
             worked(jobs(&["e1"]), true, |_| true, end).1
         };
         assert_eq!(say("No network", "No network"), ["Home: No network"]);
-        assert_eq!(say("Slow", ""), ["Home (Calendar): Slow"]);
+        assert_eq!(say("Slow", "Slow"), ["Home: Slow"]);
+        assert_eq!(say("Slow", ""), ["Home: Slow"], "said before the contacts are known");
         assert_eq!(say("", "Slow"), ["Home (Contacts): Slow"]);
-        assert_eq!(say("Full", "Slow"), ["Home (Calendar): Full", "Home (Contacts): Slow"]);
+        assert_eq!(say("Full", "Slow"), ["Home: Full", "Home (Contacts): Slow"]);
         assert_eq!(worked(jobs(&["e1"]), false, |_| true, |_| failed("Slow", Pause::Failed)).1, ids(&[]), "nobody asked");
         // used for one part: no telling them apart
         let mut one = jobs(&["e1"]);
@@ -1926,7 +2012,7 @@ mod tests {
             (own, "", "dav.example.test", "dav.example.test"),
             (own, "https://cards.example.test/", "dav.example.test", "cards.example.test"),
             ("https://caldav.icloud.com/", "https://contacts.icloud.com/", "caldav.icloud.com", "contacts.icloud.com"),
-            ("https://caldav.fastmail.com/", "", "caldav.fastmail.com", "caldav.fastmail.com"),
+            ("https://caldav.fastmail.com/", "", "caldav.fastmail.com", "carddav.fastmail.com"),
         ] {
             for (part, host) in [(Part::Calendar, cal_host), (Part::Contacts, card_host)] {
                 let mut s = Store::memory(Data::default());
@@ -1949,7 +2035,7 @@ mod tests {
         let asked = RefCell::new(Vec::new());
         let check = |parts: &[Part], one_server: bool, c: Option<DavError>, b: Option<DavError>| {
             asked.borrow_mut().clear();
-            look_for(parts, one_server, |p| {
+            look_for(&PARTS, |p| parts.contains(&p), one_server, |p| {
                 asked.borrow_mut().push(p);
                 if p == Part::Calendar { c.clone() } else { b.clone() }.map_or(Ok(there(p)), Err)
             })
@@ -1966,7 +2052,14 @@ mod tests {
         let wrong = Some("Wrong username or password".to_string());
         assert_eq!(check(&PARTS, false, Some(DavError::Auth), None).err(), wrong);
         assert_eq!(*asked.borrow(), [Part::Calendar]);
-        assert_eq!(check(&PARTS, false, None, Some(DavError::Auth)).err(), wrong);
+        // the calendars took it: that the contacts did not is their own trouble
+        for (c, there) in [(None, true), (Some(DavError::NotFound), false)] {
+            let r = check(&PARTS, false, c, Some(DavError::Auth)).unwrap();
+            assert_eq!((r.calendars.is_ok(), names(&r.books).err()), (there, wrong.clone()));
+        }
+        // nobody took it
+        assert_eq!(check(&PARTS, false, Some(DavError::Status(500)), Some(DavError::Auth)).err(), wrong);
+        assert_eq!(check(&[Part::Contacts], false, None, Some(DavError::Auth)).err(), wrong);
         // nor is a server that is not there
         let off = Some(DavError::Net("Connection Failed".into()));
         assert_eq!(check(&PARTS, true, off.clone(), None).err().as_deref(), Some("No network"));
@@ -1984,5 +2077,21 @@ mod tests {
         assert_eq!(names(&r.books), Err("The Network permission is off for Phone in Settings > Apps".into()));
         assert_eq!(check(&[], true, None, None).err().as_deref(), Some("The Network permission is off for Calendar and Phone in Settings > Apps"));
         assert!(asked.borrow().is_empty());
+        // only what the account is used for
+        for part in PARTS {
+            asked.borrow_mut().clear();
+            let r = look_for(&[part], |_| true, true, |p| {
+                asked.borrow_mut().push(p);
+                Ok(there(p))
+            });
+            assert_eq!(*asked.borrow(), [part]);
+            assert!(r.unwrap().took(part).is_ok());
+            assert_eq!(look_for(&[part], |_| false, true, |p| Ok(there(p))).err(), Some(no_perm(&[part])));
+        }
+        // one that takes the password is enough to keep it
+        let r = check(&PARTS, false, Some(DavError::Status(500)), None).unwrap();
+        assert!(r.took(Part::Calendar).is_ok());
+        let r = check(&PARTS, false, Some(DavError::NotFound), Some(DavError::NotFound)).unwrap();
+        assert_eq!(r.took(Part::Calendar).err().as_deref(), Some("No calendars found at this address"));
     }
 }

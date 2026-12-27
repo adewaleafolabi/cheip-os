@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use crate::caldav::Found;
 use crate::controller::{self, Shared, State};
-use crate::ctl_caldav::{self, tell};
+use crate::ctl_caldav::{self, tell, Part, PARTS};
 use crate::i18n::{tr, trf};
 use crate::store::{Account, Data, Event, Store};
 use crate::{accounts, calsync, AppWindow, Settings, Shell};
@@ -179,12 +179,28 @@ fn renew(s: &mut Store, id: &str, set_pass: impl FnOnce(&str) -> bool) -> Option
     Some(kept)
 }
 
+/// The parts to try a new password on, and the one whose error is told: what
+/// the account is used for. One used for nothing is asked for its calendars
+fn asked_for(a: &Account) -> (Vec<Part>, Part) {
+    match (a.cal, a.contacts) {
+        (true, true) => (PARTS.to_vec(), Part::Calendar),
+        (false, true) => (vec![Part::Contacts], Part::Contacts),
+        _ => (vec![Part::Calendar], Part::Calendar),
+    }
+}
+
 /// `status`, or why nothing syncs at all
 pub fn shown_status(a: &Account, now: DateTime<Local>) -> (String, bool) {
-    if controller::removed("calendar") {
-        return (tr("Calendar is not installed"), false);
+    status_of(a, controller::removed("calendar"), now)
+}
+
+/// `gone`: the Calendar app is not there. The contacts sync without it
+fn status_of(a: &Account, gone: bool, now: DateTime<Local>) -> (String, bool) {
+    match gone {
+        false => status(a, now),
+        true if a.contacts => status(&Account { error: a.card_error.clone(), last_sync: a.card_sync, ..a.clone() }, now),
+        true => (tr("Calendar is not installed"), false),
     }
-    status(a, now)
 }
 
 /// "Last sync: 10:42", "Last sync: Dec 3", what went wrong (true), or "Not
@@ -327,7 +343,7 @@ fn add(ui: &AppWindow, st: &Shared, user: &str, server: &str, pass: String) {
     g.set_acc_error("".into());
     g.set_acc_checking(true);
     // without Calendar's Network permission the answer is that
-    ctl_caldav::check(form.server.clone(), form.user.clone(), pass.clone(), move |r| answered(n, form, pass, r.and_then(|c| c.calendars)));
+    ctl_caldav::check(form.server.clone(), form.user.clone(), pass.clone(), PARTS.to_vec(), move |r| answered(n, form, pass, r.and_then(|c| c.calendars)));
 }
 
 /// The server's answer, on the interface thread
@@ -388,7 +404,8 @@ fn change(ui: &AppWindow, st: &Shared, id: &str, pass: String) {
     let Some(n) = CHECKS.with(|c| c.borrow_mut().start()) else { return };
     g.set_acc_error("".into());
     g.set_acc_checking(true);
-    ctl_caldav::check(a.server, a.user, pass.clone(), move |r| change_answered(n, a.id, pass, r.and_then(|c| c.calendars)));
+    let (parts, main) = asked_for(&a);
+    ctl_caldav::check(a.server, a.user, pass.clone(), parts, move |r| change_answered(n, a.id, pass, r.and_then(|c| c.took(main))));
 }
 
 /// The server's answer, on the interface thread. Until the vault has the
@@ -651,6 +668,18 @@ mod tests {
         assert_eq!(status(&Account { last_sync: old.timestamp(), ..a.clone() }, now), (format!("Last sync: {}", crate::calendar::short_label(old.date_naive())), false));
         let bad = Account { error: "Wrong username or password".into(), ..a };
         assert_eq!(status(&bad, now), ("Wrong username or password".into(), true));
+        // a new password is tried on what is on
+        let used = |cal, contacts| asked_for(&Account { cal, contacts, ..bad.clone() });
+        assert_eq!(used(true, false), (vec![Part::Calendar], Part::Calendar));
+        assert_eq!(used(false, true), (vec![Part::Contacts], Part::Contacts));
+        assert_eq!(used(true, true), (PARTS.to_vec(), Part::Calendar));
+        // without the Calendar app the contacts still sync
+        let gone = |a: &Account| status_of(a, true, now);
+        assert_eq!(gone(&bad), ("Calendar is not installed".into(), false));
+        let cards = Account { contacts: true, card_sync: now.timestamp(), ..bad.clone() };
+        assert_eq!(gone(&cards), (format!("Last sync: {}", now.format("%H:%M")), false));
+        assert_eq!(gone(&Account { card_error: "No network".into(), ..cards.clone() }), ("No network".into(), true));
+        assert_eq!(status_of(&cards, false, now), status(&bad, now));
     }
 
     #[test]

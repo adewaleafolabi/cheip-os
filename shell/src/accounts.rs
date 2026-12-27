@@ -56,8 +56,9 @@ pub fn preset(email: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The server of an account's contacts. The providers have another host for
-/// them than for calendars, on the same site. It goes by the server, not the email: the password is that
-/// server's, and must not go to a provider the account is not with
+/// them than for calendars, on the same site. It goes by the server, not the
+/// email: the password is that server's, and must not go to a provider the
+/// account is not with
 pub fn card_server(user: &str, server: &str) -> String {
     let server = if server.trim().is_empty() { preset(user).map_or("", |p| p.0) } else { server };
     let server = crate::calsync::server_url(server);
@@ -69,6 +70,11 @@ pub fn card_server(user: &str, server: &str) -> String {
     } else {
         server
     }
+}
+
+/// Where the contacts of this account are: as kept, or by its server
+pub fn card_url(a: &crate::store::Account) -> String {
+    if a.card_server.is_empty() { card_server(&a.user, &a.server) } else { crate::calsync::server_url(&a.card_server) }
 }
 
 #[cfg(test)]

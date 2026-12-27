@@ -20,7 +20,7 @@
 //! work. No interface code here.
 
 use crate::caldav::{self, Known, RemoteCal, SyncIn, SyncOut};
-use crate::calsync::{self, error_text, server_url, Allowed, Desk, End, Outcome, Pause, Upload, MISSING};
+use crate::calsync::{self, error_text, Allowed, Desk, End, Outcome, Pause, Upload, MISSING};
 use crate::cards::alike;
 use crate::dav::{join, DavError, Http};
 use crate::i18n::{tr, trf};
@@ -333,8 +333,7 @@ impl<D: Desk> Run<'_, D> {
         })?;
         let Some((a, any)) = found else { return Err(End::Quiet) };
         let list = if a.card_home.is_empty() {
-            let server = if a.card_server.is_empty() { &a.server } else { &a.card_server };
-            caldav::discover_books(&self.http, &server_url(server)).map(|f| (f.calendars, Some(f.home)))
+            caldav::discover_books(&self.http, &crate::accounts::card_url(&a)).map(|f| (f.calendars, Some(f.home)))
         } else {
             caldav::list_books(&self.http, &a.card_home).map(|l| (l, None))
         };

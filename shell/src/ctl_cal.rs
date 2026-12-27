@@ -469,7 +469,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         // a hidden calendar is not read from the server: what it missed
         if on {
             if let Some(st) = controller::shared() {
-                crate::ctl_caldav::sync_account(&st, &account, false);
+                crate::ctl_caldav::sync_calendars(&st, &account);
             }
         }
     }));

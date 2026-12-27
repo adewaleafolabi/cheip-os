@@ -1418,3 +1418,29 @@ fn a_download_writes_data_once() {
     };
     assert_eq!(saves(40), saves(220));
 }
+
+#[test]
+fn the_providers_contacts_have_a_host_of_their_own() {
+    struct Ask(RefCell<Vec<String>>);
+    impl Http for Ask {
+        fn send(&self, _: &str, url: &str, _: &[(&str, &str)], _: &str) -> Result<Resp, String> {
+            self.0.borrow_mut().push(url.into());
+            Err("Connection Failed".into())
+        }
+    }
+    for (server, kept, first) in [
+        ("https://caldav.icloud.com/", "", "https://contacts.icloud.com/"),
+        ("https://caldav.fastmail.com/", "", "https://carddav.fastmail.com/"),
+        ("https://dav.example.test/x/", "", "https://dav.example.test/x/"),
+        ("https://dav.example.test/", "https://cards.example.test/", "https://cards.example.test/"),
+    ] {
+        let p = Phone::new();
+        {
+            let a = &mut p.store.borrow_mut().data.accounts[0];
+            (a.server, a.card_server, a.card_home) = (server.into(), kept.into(), String::new());
+        }
+        let http = Ask(RefCell::default());
+        run_guarded(&http, &p, "a1", 1);
+        assert_eq!(http.0.borrow().first().map(String::as_str), Some(first));
+    }
+}
