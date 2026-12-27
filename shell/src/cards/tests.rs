@@ -142,6 +142,26 @@ fn a_shared_number_stays_with_both() {
 }
 
 #[test]
+fn names_of_many_numbers_are_those_of_who() {
+    let mut s = with_book();
+    s.take_cards("a1/b1", &fetched(vec![card("x", "Bea", &["+39 333 1234567", "1"]), card("y", "ada", &["333 1234567", "2"]), card("z", "Cleo", &["2"])]));
+    s.save_person(0, "", new("Zoe", "1"));
+    s.save_person(0, "", new("Bank", "INFO"));
+    let asked = ["333-1234567", "0039 333 1234567", "1", "2", "info", "7", "", "-"];
+    let same = |s: &Store| {
+        let names = s.names_of(asked);
+        for n in asked {
+            assert_eq!(number_key(n).and_then(|k| names.get(&k).map(|n| n.to_string())), s.contact_name(n), "{n}");
+        }
+        names.len()
+    };
+    assert_eq!(same(&s), 4);
+    s.toggle_favorite(id(&s, "Bea"));
+    s.toggle_favorite(id(&s, "Cleo"));
+    assert_eq!(same(&s), 4);
+}
+
+#[test]
 fn who_answers_for_a_shared_number() {
     let mut s = with_book();
     s.take_cards("a1/b1", &fetched(vec![card("x", "Bea", &["+39 333 1234567"]), card("y", "ada", &["333 1234567"])]));

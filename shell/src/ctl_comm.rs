@@ -2,14 +2,14 @@
 
 use crate::controller::{initial, model, push_apps, push_notifs, when, CallState, Shared, State};
 use crate::modem;
-use crate::store::{same_number, Contact, Data, Message, Person, PhoneNumber, Store};
+use crate::store::{number_key, same_number, Contact, Data, Message, Person, PhoneNumber, Store};
 use crate::i18n::{tr, trf};
 use crate::vcard::{Edit, Wanted};
 use crate::with;
 use crate::*;
 use chrono::{Local, Timelike};
 use slint::{ComponentHandle, Model, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 fn now_ts() -> i64 {
@@ -116,6 +116,9 @@ struct Opened {
     name: String,
     had: Vec<PhoneNumber>,
     book: String,
+    /// The address book chosen went away, and the form fell back to this
+    /// phone: not what the person chose
+    fell: bool,
 }
 
 thread_local! {
@@ -124,7 +127,17 @@ thread_local! {
 
 impl Opened {
     fn of(c: &Person) -> Self {
-        Opened { name: c.name.into(), had: c.numbers.to_vec(), book: c.book.into() }
+        Opened { name: c.name.into(), had: c.numbers.to_vec(), book: c.book.into(), fell: false }
+    }
+
+    /// The choice in "Saved in" while the form is open: `picked`, or this
+    /// phone when it is not one of `all` any more
+    fn still(&mut self, picked: &str, all: &[BookChoice]) -> String {
+        if all.iter().any(|b| b.id == picked) {
+            return picked.into();
+        }
+        self.fell = true;
+        String::new()
     }
 
     fn at(&self, r: &NumberRow) -> Option<(usize, &PhoneNumber)> {
@@ -198,6 +211,9 @@ impl Opened {
         if numbers.is_empty() {
             numbers = gone;
         }
+        // in the order of the card, the new ones last: a card that is
+        // changed cannot get another order (`vcard::patch`)
+        numbers.sort_by_key(|w| w.from.unwrap_or(usize::MAX));
         let name = if name.trim() == self.name { now_name } else { name.trim() };
         Edit { name: name.into(), numbers }
     }
@@ -234,7 +250,7 @@ fn save_form(s: &mut Store, was: &Opened, id: i32, name: &str, rows: &[NumberRow
         (was.change(c.name, c.numbers, name, rows, prefix), to)
     };
     // without an account there was no choice to remember
-    let choice = id == 0 && books(&s.data).len() > 1;
+    let choice = id == 0 && books(&s.data).len() > 1 && !(was.fell && to.is_empty());
     if let Some(id) = s.save_person(id, to, want.clone()) {
         if choice {
             s.data.prefs.insert(LAST_BOOK.into(), to.into());
@@ -255,9 +271,17 @@ fn start_form(ui: &AppWindow, s: &Store, id: i32, number: &str) {
     OPENED.with(|o| *o.borrow_mut() = c.as_ref().map(Opened::of).unwrap_or_default());
     let rows = match &c {
         Some(c) => number_rows(c),
-        None => vec![NumberRow { number: number.into(), label: "mobile".into(), from: -1, typed: false }],
+        None => vec![first_row(number)],
     };
     show_form(ui, s, id, c.map_or("", |c| c.name), rows);
+}
+
+/// The row a new contact starts with: `number` as a call, a message or the
+/// keypad gave it. It gets the country code like one written by hand: calls
+/// come with it. Short numbers and codes work only as they are
+fn first_row(number: &str) -> NumberRow {
+    let typed = digits(number).len() >= 7 && !number.contains(['*', '#']);
+    NumberRow { number: number.into(), label: "mobile".into(), from: -1, typed }
 }
 
 fn show_form(ui: &AppWindow, s: &Store, id: i32, name: &str, rows: Vec<NumberRow>) {
@@ -295,8 +319,8 @@ fn push_form(ui: &AppWindow, s: &Store) {
         o.book.clone()
     });
     let movable = own.is_empty() && all.len() > 1;
-    if own.is_empty() && !all.iter().any(|b| b.id == picked) {
-        picked = "".into();
+    if own.is_empty() {
+        picked = OPENED.with(|o| o.borrow_mut().still(&picked, &all)).into();
     }
     p.set_form_place(!own.is_empty() || movable);
     p.set_form_movable(movable);
@@ -470,10 +494,44 @@ pub fn dial_matches(st: &State, dial: &str) -> Vec<ContactRow> {
     v
 }
 
+thread_local! {
+    /// What the Phone app shows is older than the data
+    static OLD: Cell<bool> = const { Cell::new(true) };
+}
+
+/// The Phone app shows what changed. While it is not on the screen that
+/// waits until it is (`Phone.opened`): there can be thousands of contacts,
+/// and a sync comes often
 pub fn push_phone(ui: &AppWindow, st: &State) {
+    ui.global::<Phone>().set_modem_ok(st.modem_ok);
+    let sh = ui.global::<Shell>();
+    let seen = sh.get_app_open() && sh.get_app_id() == "phone" && !sh.get_screen_off();
+    OLD.set(!seen);
+    if seen {
+        fill_phone(ui, st);
+    }
+}
+
+/// The Phone app is on the screen
+fn phone_opened(ui: &AppWindow, st: &Shared) {
+    if !OLD.get() {
+        return;
+    }
+    let Ok(s) = st.try_borrow() else {
+        let (ui, st) = (ui.as_weak(), st.clone());
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(ui) = ui.upgrade() {
+                phone_opened(&ui, &st);
+            }
+        });
+        return;
+    };
+    push_phone(ui, &s);
+}
+
+fn fill_phone(ui: &AppWindow, st: &State) {
     let now = Local::now().naive_local();
     let p = ui.global::<Phone>();
-    p.set_modem_ok(st.modem_ok);
     let rows = contact_rows(st);
     // the same list stays, and only what changed moves: during a sync this
     // comes often, the person may be far down the list or have a finger on a row
@@ -483,17 +541,19 @@ pub fn push_phone(ui: &AppWindow, st: &State) {
     }
     push_sheet(ui, &st.store);
     push_form(ui, &st.store);
+    let names = st.store.names_of(st.store.data.calls.iter().map(|c| c.number.as_str()));
     let mut calls: Vec<(String, CallRow)> = st
         .store
         .data
         .calls
         .iter()
         .map(|c| {
-            let name = name_or_number(st, &c.number);
+            let known = number_key(&c.number).and_then(|k| names.get(&k).copied());
+            let name = known.unwrap_or(&c.number);
             (
                 day_label(c.ts, now.date()),
                 CallRow {
-                    initial: crate::controller::initial(&name),
+                    initial: initial(name),
                     name: name.into(),
                     number: c.number.clone().into(),
                     // the day is the group header: the row shows the time
@@ -506,7 +566,7 @@ pub fn push_phone(ui: &AppWindow, st: &State) {
                     detail: call_detail(&c.dir, c.secs).into(),
                     first: false,
                     last: false,
-                    known: st.store.contact_name(&c.number).is_some(),
+                    known: known.is_some(),
                 },
             )
         })
@@ -818,22 +878,19 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             }
         });
     }
-    p.on_add_contact(with!(ui, st, |ui, s, name, number| {
-        let full = with_prefix(&ui.global::<Phone>().get_prefix(), &number);
-        if full.is_empty() {
-            return;
-        }
-        let numbers = vec![Wanted { number: full, label: "mobile".into(), from: None }];
-        s.store.save_person(0, "", Edit { name: name.to_string(), numbers });
-        s.store.save();
-        push_phone(&ui, &s);
-        push_threads(&ui, &s);
-    }));
     {
         let st = st.clone();
         p.on_lookup(move |id, number| {
             let Ok(s) = st.try_borrow() else { return ContactRow::default() };
             lookup(&s.store, id, &number)
+        });
+    }
+    {
+        let (w, st) = (ui.as_weak(), st.clone());
+        p.on_opened(move || {
+            if let Some(ui) = w.upgrade() {
+                phone_opened(&ui, &st);
+            }
         });
     }
     p.on_contacts_open(|| {
@@ -1536,8 +1593,8 @@ mod tests {
         assert_eq!(save_form(&mut s, &o, ada, "Ada L.", &r, "+39", &b), Saved::Yes(ada.into()));
         assert_eq!(numbers(&s, ada), ["+393331234568", "02-555 (0102)", "800 900"]);
         assert_eq!(s.person(ada.into()).unwrap().numbers[2].label, "work");
-        // a new contact from a call: the number is the caller's, not typed
-        let mut r = vec![NumberRow { number: "4330".into(), label: "mobile".into(), from: -1, typed: false }];
+        // a new contact from a short number, then changed by hand
+        let mut r = vec![first_row("4330")];
         let o = Opened::default();
         assert_eq!(o.change("", &[], "Bank", &r, "+39").numbers[0].number, "4330");
         write(&o, &mut r[0], "43301");
@@ -1583,8 +1640,41 @@ mod tests {
         assert_eq!(save_form(&mut s, &o, ada, "Ada", &r, "+39", &b), Saved::Yes(ada.into()));
         let change = &s.data.card_changes[0];
         let got: Vec<_> = change.after.numbers.iter().map(|n| (n.number.as_str(), n.label.as_str(), n.from)).collect();
-        assert_eq!(got, [("+22", "home", Some(2)), ("+3", "other", Some(1)), ("+9", "mobile", Some(0))]);
+        assert_eq!(got, [("+9", "mobile", Some(0)), ("+3", "other", Some(1)), ("+22", "home", Some(2))]);
+        // the server's card can take it
+        assert!(crate::vcard::patch(&crate::vcard::write_card("uid-1", &change.before), &change.before, &change.after).is_some());
         assert_eq!(change.after.name, "Ada King");
+    }
+
+    #[test]
+    fn a_sync_adds_a_number_in_front() {
+        let mut s = Store::memory(Data::default());
+        let b = account(&mut s, "Fastmail", &[("Personal", true)]).remove(0);
+        arrives(&mut s, &b, "Ada", &[("+1", "mobile")]);
+        let ada = id(&s, "Ada");
+        let (o, mut r) = open(&s, ada);
+        arrives(&mut s, &b, "Ada", &[("+9", "work"), ("+1", "mobile")]);
+        // Save with nothing changed: nothing to send
+        assert_eq!(save_form(&mut s, &o, ada, "Ada", &r, "+39", &b), Saved::Yes(ada.into()));
+        assert_eq!((numbers(&s, ada), s.data.card_changes.len()), (vec!["+9", "+1"], 0));
+        // a new name, and a number added here too
+        r.extend(rows(&["+5"]));
+        assert_eq!(save_form(&mut s, &o, ada, "Ada L.", &r, "+39", &b), Saved::Yes(ada.into()));
+        let c = &s.data.card_changes[0];
+        assert_eq!(numbers(&s, ada), ["+9", "+1", "+5"]);
+        assert!(crate::vcard::patch(&crate::vcard::write_card("uid-1", &c.before), &c.before, &c.after).is_some());
+    }
+
+    #[test]
+    fn a_number_filled_in_for_a_new_contact() {
+        let saved = |number: &str, prefix: &str| Opened::default().change("", &[], "Ada", &[first_row(number)], prefix).numbers[0].number.clone();
+        assert_eq!(saved("612 345 678", "+34"), "+34612345678");
+        assert_eq!(saved("333 123 4567", "+39"), "+393331234567");
+        assert_eq!(saved("+34 612 345 678", "+39"), "+34612345678");
+        // short ones and codes work only as they are
+        for n in ["4330", "112", "*21#", "*#062#", "**21*3331234567#"] {
+            assert_eq!(saved(n, "+39"), n);
+        }
     }
 
     #[test]
@@ -1594,7 +1684,11 @@ mod tests {
         write(&was, &mut r[0], "+11");
         let now = [PhoneNumber::new("+12", "mobile"), PhoneNumber::new("+2", "home")];
         let got = |e: Edit| e.numbers.into_iter().map(|n| (n.number, n.from)).collect::<Vec<_>>();
-        assert_eq!(got(was.change("Ada", &now, "Ada L.", &r, "+39")), [("+11".into(), None), ("+2".into(), Some(1)), ("+12".into(), Some(0))]);
+        let e = was.change("Ada", &now, "Ada L.", &r, "+39");
+        // in the order the server's card can take
+        let card = crate::vcard::Shown { name: "Ada".into(), numbers: now.to_vec() };
+        assert!(crate::vcard::patch(&crate::vcard::write_card("uid-1", &card), &card, &e).is_some());
+        assert_eq!(got(e), [("+12".into(), Some(0)), ("+2".into(), Some(1)), ("+11".into(), None)]);
         // the same one added on both sides is one
         r.extend(rows(&["+5"]));
         assert_eq!(got(was.change("Ada", &[was.had[0].clone(), was.had[1].clone(), PhoneNumber::new("+5", "work")], "Ada", &r, "+39"))[2], ("+5".into(), Some(2)));
@@ -1623,6 +1717,19 @@ mod tests {
         let (o, r) = open(&s, bob);
         assert_eq!(save_form(&mut s, &o, bob, "Bob B.", &r, "+39", ""), Saved::Yes(bob.into()));
         assert_eq!((new_place(&s.data).as_str(), s.person(bob.into()).unwrap().book), ("", one[2].as_str()));
+        // the book of the form goes while it is open: it falls back to this
+        // phone, which nobody chose
+        s.data.prefs.insert(LAST_BOOK.into(), one[2].clone());
+        s.data.books[2].shown = false;
+        let mut o = Opened::default();
+        let to = o.still(&one[2], &books(&s.data));
+        assert_eq!(to, "");
+        assert!(matches!(save_form(&mut s, &o, 0, "Dan", &rows(&["4"]), "+39", &to), Saved::Yes(_)));
+        s.data.books[2].shown = true;
+        assert_eq!(new_place(&s.data), one[2]);
+        // another one chosen after that is a choice
+        assert!(matches!(save_form(&mut s, &o, 0, "Eve", &rows(&["5"]), "+39", &one[1]), Saved::Yes(_)));
+        assert_eq!(new_place(&s.data), one[1]);
         // the last choice is gone
         s.data.prefs.insert(LAST_BOOK.into(), "a7/b7".into());
         assert_eq!(new_place(&s.data), one[1]);

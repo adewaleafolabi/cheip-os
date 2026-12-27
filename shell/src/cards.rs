@@ -286,6 +286,11 @@ impl Store {
 }
 
 /// What the screens use
+/// The order in which contacts that share a number answer for it
+fn rank(p: &Person) -> (bool, bool, String, i64) {
+    (!p.favorite, !p.book.is_empty(), p.name.to_lowercase(), p.id)
+}
+
 impl Store {
     /// Every contact to show, of both lists and in no order: those with a
     /// number, in the address books that are on. One that is only on this
@@ -309,7 +314,23 @@ impl Store {
     pub fn who(&self, number: &str) -> Option<Person<'_>> {
         let key = number_key(number)?;
         let has = |p: &Person| p.numbers.iter().any(|n| number_key(&n.number).as_ref() == Some(&key));
-        self.people().filter(has).min_by_key(|p| (!p.favorite, !p.book.is_empty(), p.name.to_lowercase(), p.id))
+        self.people().filter(has).min_by_key(rank)
+    }
+
+    /// `who` for many numbers at once: their names, by `number_key`
+    pub fn names_of<'n>(&self, numbers: impl IntoIterator<Item = &'n str>) -> HashMap<(bool, String), &str> {
+        let mut found: HashMap<_, _> = numbers.into_iter().filter_map(number_key).map(|k| (k, None)).collect();
+        for p in self.people() {
+            for n in p.numbers {
+                if let Some(best) = number_key(&n.number).and_then(|k| found.get_mut(&k)) {
+                    let rank = rank(&p);
+                    if best.as_ref().is_none_or(|(r, _)| rank < *r) {
+                        *best = Some((rank, p.name));
+                    }
+                }
+            }
+        }
+        found.into_iter().filter_map(|(k, best)| Some((k, best?.1))).collect()
     }
 
     fn card_at(&self, id: i64) -> Option<usize> {

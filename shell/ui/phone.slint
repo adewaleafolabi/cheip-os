@@ -117,7 +117,10 @@ component MenuRow inherits Rectangle {
 export component PhoneApp inherits Rectangle {
     background: Theme.surface;
     // what is open is kept in Phone: nothing from the last time
-    init => { Phone.menu-open = false; Phone.sheet-open = false; Phone.adding = false; Phone.country-picking = false; Phone.book-choosing = false; }
+    init => { Phone.menu-open = false; Phone.sheet-open = false; Phone.adding = false; Phone.country-picking = false; Phone.book-choosing = false; Phone.opened(); }
+    // it stays built for a moment while it closes, and with the screen off
+    property <bool> seen: Shell.app-open && Shell.app-id == "phone" && !Shell.screen-off;
+    changed seen => { if (self.seen) { Phone.opened(); } }
     // the contact detail sheet
     property <bool> sheet-known: Phone.sheet.id != 0;
     property <bool> confirm-delete: false;
@@ -364,8 +367,8 @@ export component PhoneApp inherits Rectangle {
     property <length> nums-h: root.sheet-many ? Phone.sheet.numbers.length * 64px + 8px : 0px;
     // where it is saved, under the number: only with an account
     property <length> place-h: Phone.sheet.place != "" ? 24px : 0px;
-    // a contact that can only be read has a line in the place of Delete
-    property <length> sheet-h: 380px + root.nums-h + root.place-h - (root.sheet-known && !Phone.sheet.editable ? 28px : 0px);
+    // a contact that can only be read has no Delete
+    property <length> sheet-h: 380px + root.nums-h + root.place-h - (root.sheet-known && !Phone.sheet.editable ? 68px : 0px);
     // swipe it down or tap outside to close
     sh := BottomSheet {
         width: root.width; height: root.height;
@@ -386,9 +389,19 @@ export component PhoneApp inherits Rectangle {
                 : Phone.sheet.number;
             color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px;
         }
-        if Phone.sheet.place != "": Text {
-            x: 24px; y: 178px; width: sh.width - 48px; horizontal-alignment: center; overflow: elide;
-            text: Phone.sheet.place; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
+        if Phone.sheet.place != "": Rectangle {
+            // a long name is cut, never "Read only"
+            property <length> pw: min(pl.preferred-width, sh.width - 48px - (ro.visible ? ro.preferred-width : 0px));
+            x: 24px; y: 178px; width: sh.width - 48px; height: 18px;
+            pl := Text {
+                x: (parent.width - parent.pw - (ro.visible ? ro.preferred-width : 0px)) / 2; y: 0px; width: parent.pw; overflow: elide;
+                text: Phone.sheet.place; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
+            }
+            ro := Text {
+                visible: !Phone.sheet.editable;
+                x: pl.x + pl.width; y: 0px; width: self.preferred-width;
+                text: "  ·  " + @tr("Read only"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
+            }
         }
         HorizontalLayout {
             x: 12px; y: 194px + root.place-h; width: sh.width - 24px; height: 76px;
@@ -441,10 +454,6 @@ export component PhoneApp inherits Rectangle {
                 Text { text: @tr("Delete contact"); color: Theme.error; font-family: Theme.body; font-size: 14px; font-weight: 600; vertical-alignment: center; }
             }
             dta := TouchArea { clicked => { root.confirm-delete = true; } }
-        }
-        if root.sheet-known && !Phone.sheet.editable: Text {
-            x: 24px; y: 290px + root.nums-h + root.place-h; width: sh.width - 48px; height: 24px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
-            text: @tr("Read only"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px;
         }
         if Phone.sheet.editable && root.confirm-delete: HorizontalLayout {
             x: 16px; y: 290px + root.nums-h + root.place-h; width: sh.width - 32px; height: 52px; spacing: 8px;

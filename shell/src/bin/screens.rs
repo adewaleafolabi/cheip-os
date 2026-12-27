@@ -530,6 +530,52 @@ fn phone_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
     p.set_book_choosing(false);
     p.set_adding(false);
 
+    // the longest name in the line that says it is read only
+    st.borrow_mut().store.data.books.iter_mut().filter(|b| b.name == long).for_each(|b| b.writable = false);
+    let long_book = st.borrow().store.data.books.iter().find(|b| b.name == long).unwrap().id.clone();
+    bring(&long_book, &[("Front desk", &[("+39 02 555 0199", "work")])]);
+    sheet("Front desk");
+    ctx.advance(800);
+    ctx.shot("sheet-read-only-long");
+    p.set_sheet_open(false);
+    ctx.advance(500);
+
+    // the app is closed: nothing is drawn for it until it opens again
+    let shell = ui.global::<Shell>();
+    shell.invoke_close_app();
+    ctx.advance(900);
+    let had = p.get_contacts().row_count();
+    bring(&books[0], &[("Closed", &[("+39 347 556 7788", "mobile")])]);
+    check("closed: a sync does not build the list", p.get_contacts().row_count() == had);
+    shell.invoke_open_app("phone".into(), 152.0, 300.0, 56.0);
+    ctx.advance(1200);
+    let same = |ui: &AppWindow| {
+        let s = st.borrow();
+        ui.global::<Phone>().get_recents().iter().all(|r| s.store.contact_name(&r.number).map_or(!r.known, |n| r.known && r.name == n.as_str()))
+    };
+    check("opened: the list is there", p.get_contacts().iter().any(|c| c.name == "Closed"));
+    check("opened: the names in Recents are right", p.get_recents().row_count() > 0 && same(ui));
+    bring(&books[0], &[("Aa closing", &[("+39 340 77", "mobile")])]);
+    check("open: a sync shows at once", p.get_contacts().iter().any(|c| c.name == "Aa closing"));
+    // closed and opened again before the window is gone
+    shell.invoke_close_app();
+    ctx.advance(60);
+    bring(&books[0], &[("Quick", &[("+39 340 78", "mobile")])]);
+    shell.invoke_open_app("phone".into(), 152.0, 300.0, 56.0);
+    ctx.advance(1200);
+    check("opened again while it closes: the list is there", p.get_contacts().iter().any(|c| c.name == "Quick"));
+    // the same with the screen off
+    shell.set_screen_off(true);
+    ctx.advance(300);
+    bring(&books[0], &[("Night", &[("+39 340 79", "mobile")])]);
+    let there = |name: &str| p.get_contacts().iter().any(|c| c.name == name);
+    check("screen off: a sync does not build the list", !there("Night"));
+    shell.set_screen_off(false);
+    ctx.advance(600);
+    check("screen on again: the list is there", there("Night"));
+    p.set_tab(2);
+    ctx.advance(400);
+
     // thousands
     let names: Vec<String> = (0..2000).map(|i| format!("{}{} {i:04}", (b'A' + (i % 26) as u8) as char, ["nna", "oris", "mil"][i % 3])).collect();
     let numbers: Vec<String> = (0..2000).map(|i| format!("+39 340 {i:07}")).collect();
@@ -1686,14 +1732,18 @@ fn main() {
     ctx.advance(600);
     if std::env::var("CHEIP_EMPTY").is_ok() {
         use cheip_shell::{Msg, Notes, Phone};
-        ui.global::<Phone>().set_recents(Default::default());
-        ui.global::<Phone>().set_contacts(Default::default());
         ui.global::<Msg>().set_threads(Default::default());
         ui.global::<Notes>().set_notes(Default::default());
         for (app, tab, name) in [("phone", 1, "empty-recents"), ("phone", 2, "empty-contacts"), ("messages", 0, "empty-messages"), ("notes", 0, "empty-notes")] {
             open(app);
             ctx.advance(700);
-            if app == "phone" { ui.global::<Phone>().set_tab(tab); ctx.advance(200); }
+            if app == "phone" {
+                let p = ui.global::<Phone>();
+                p.set_recents(Default::default());
+                p.set_contacts(Default::default());
+                p.set_tab(tab);
+                ctx.advance(200);
+            }
             ctx.shot(name);
             shell.invoke_close_app();
             ctx.advance(600);

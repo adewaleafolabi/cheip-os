@@ -31,7 +31,8 @@ export struct CallRow { name: string, number: string, when: string, dir: string,
 // section: the header when this row starts a group (Favorites, A, B...)
 // label: "mobile", "home", "work" or "other" (shown through ContactLabel)
 // in the form only: from: its place in the numbers the contact had when the
-// form opened (-1: a new one); typed: written by hand, not as it was
+// form opened (-1: a new one); typed: written by hand, not as
+// it was (or a caller's number for a new contact): it gets the country code
 export struct NumberRow { number: string, label: string, from: int, typed: bool }
 // number / label: the number a tap uses (the first, or the one that matched);
 // numbers: all of the contact's numbers
@@ -634,7 +635,6 @@ export global Phone {
     in-out property <bool> call-pad: false;
     in-out property <string> call-tones: "";
     callback tone(string);
-    callback add-contact(string, string);
     // What is open over the lists, here for the back key and for a sync that
     // changes it: the menu, a contact's sheet, the form with its two pickers
     in-out property <bool> menu-open: false;
@@ -644,6 +644,8 @@ export global Phone {
     in-out property <bool> adding: false;
     in-out property <bool> country-picking: false;
     in-out property <bool> book-choosing: false;
+    // the app is on the screen: what changed meanwhile is drawn now
+    callback opened();
     // the Contacts tab comes up: a sync when the last one is old
     callback contacts-open();
     // the form: the contact edited (0 new), the name it had, its numbers
