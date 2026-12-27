@@ -80,7 +80,7 @@ pub fn error_text(e: &DavError) -> String {
 }
 
 /// ureq's words for "never got through" (`ureq::ErrorKind`)
-fn no_network(why: &str) -> bool {
+pub(crate) fn no_network(why: &str) -> bool {
     matches!(why, "Dns Failed" | "Connection Failed")
 }
 

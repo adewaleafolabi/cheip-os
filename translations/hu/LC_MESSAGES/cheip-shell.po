@@ -4050,7 +4050,7 @@ msgstr ""
 msgid "This server needs https://"
 msgstr ""
 
-#: shell/src/calsync.rs:74 shell/src/ctl_accounts.rs:351
+#: shell/src/calsync.rs:74 shell/src/ctl_accounts.rs:347
 msgid "No calendars found at this address"
 msgstr ""
 
@@ -4082,7 +4082,7 @@ msgstr ""
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr ""
 
-#: shell/src/calsync.rs:422 shell/src/contactsync.rs:221 shell/src/ctl_caldav.rs:824
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:221 shell/src/ctl_caldav.rs:1125
 msgid "“%1” was deleted on the server."
 msgstr ""
 
@@ -4114,7 +4114,7 @@ msgstr ""
 msgid "On this phone"
 msgstr ""
 
-#: shell/src/contactsync.rs:212 shell/src/ctl_caldav.rs:822
+#: shell/src/contactsync.rs:212 shell/src/ctl_caldav.rs:1123
 msgid "“%1” was changed on the server. The server copy is kept."
 msgstr ""
 
@@ -4126,7 +4126,7 @@ msgstr ""
 msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
 msgstr ""
 
-#: shell/src/contactsync.rs:346
+#: shell/src/contactsync.rs:346 shell/src/ctl_caldav.rs:951
 msgid "No contacts found at this address"
 msgstr ""
 
@@ -4286,7 +4286,7 @@ msgstr ""
 msgid "Write your email or username"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:118 shell/src/ctl_accounts.rs:390
+#: shell/src/ctl_accounts.rs:118 shell/src/ctl_accounts.rs:386
 msgid "Write the password"
 msgstr ""
 
@@ -4294,75 +4294,75 @@ msgstr ""
 msgid "This account is already here"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:184
+#: shell/src/ctl_accounts.rs:185
 msgid "Calendar is not installed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:196
+#: shell/src/ctl_accounts.rs:197
 msgid "Not synced yet"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:198
+#: shell/src/ctl_accounts.rs:199
 msgid "Last sync: %1"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:212
+#: shell/src/ctl_accounts.rs:213
 msgid "Its events leave this phone. Nothing is deleted on the server."
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:215
+#: shell/src/ctl_accounts.rs:216
 msgid "1 change made on this phone was not sent yet. It will be lost."
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:216
+#: shell/src/ctl_accounts.rs:217
 msgid "%1 changes made on this phone were not sent yet. They will be lost."
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:221
+#: shell/src/ctl_accounts.rs:222
 msgid "Remove %1?"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:227
+#: shell/src/ctl_accounts.rs:228
 msgid "%1 events were not on the server yet. They are back where they were."
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:232
+#: shell/src/ctl_accounts.rs:233
 msgid "“%1” was not moved yet. It is back in %2."
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:233
+#: shell/src/ctl_accounts.rs:234
 msgid "“%1” was not on the server yet. It is kept on this phone."
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:355
+#: shell/src/ctl_accounts.rs:351
 msgid "The account could not be added. Try again"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:414
+#: shell/src/ctl_accounts.rs:410
 msgid "The password could not be saved. The old one is still in use"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:426
+#: shell/src/ctl_accounts.rs:422
 msgid "Password changed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:437
+#: shell/src/ctl_accounts.rs:433
 msgid "The password could not be saved, so the account was not added"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:444
+#: shell/src/ctl_accounts.rs:440
 msgid "Saved passwords are locked. Lock the phone, unlock it and try again"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:464
+#: shell/src/ctl_accounts.rs:460
 msgid "Account removed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:466
+#: shell/src/ctl_accounts.rs:462
 msgid "Its password could not be erased from this phone"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:476
+#: shell/src/ctl_accounts.rs:472
 msgid "Use an app password"
 msgstr ""
 
@@ -4514,7 +4514,7 @@ msgstr ""
 msgid "No events in this file"
 msgstr ""
 
-#: shell/src/ctl_cal.rs:301
+#: shell/src/ctl_cal.rs:301 shell/src/ctl_caldav.rs:740
 msgid "Unlock the phone to update your calendars"
 msgstr ""
 
@@ -4534,35 +4534,47 @@ msgstr ""
 msgid "Pick an .ics file"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:200
+#: shell/src/ctl_caldav.rs:285
+msgid "The Network permission is off for Calendar and Phone in Settings > Apps"
+msgstr ""
+
+#: shell/src/ctl_caldav.rs:286
+msgid "The Network permission is off for Phone in Settings > Apps"
+msgstr ""
+
+#: shell/src/ctl_caldav.rs:292
 msgid "Enter the password again: Settings > Accounts > Change password"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:504
+#: shell/src/ctl_caldav.rs:674
 msgid "Calendar is not installed. Get it again from the Store"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:678
+#: shell/src/ctl_caldav.rs:740
+msgid "Unlock the phone to sync your accounts"
+msgstr ""
+
+#: shell/src/ctl_caldav.rs:979
 msgid "“%1” is too old for an account's calendar: only the last %2 days are shown. Nothing was changed."
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:679
+#: shell/src/ctl_caldav.rs:980
 msgid "“%1” goes to the server. This phone shows it from %2 days before."
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:794
+#: shell/src/ctl_caldav.rs:1095
 msgid "This event is no longer there"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:817
+#: shell/src/ctl_caldav.rs:1118
 msgid "“%1” can no longer be changed on this phone."
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:836
+#: shell/src/ctl_caldav.rs:1137
 msgid "This event could not be changed. Update your calendars and try again"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:910
+#: shell/src/ctl_caldav.rs:1211
 msgid "Event deleted"
 msgstr "Esemény törölve"
 

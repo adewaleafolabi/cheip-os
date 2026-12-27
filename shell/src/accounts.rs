@@ -1,4 +1,4 @@
-//! Accounts on a server (CalDAV now, CardDAV next): their passwords and
+//! Accounts on a server (CalDAV, CardDAV): their passwords and
 //! the addresses of the providers people use most. The list itself is in
 //! the store (`store::Account`), which never holds a password: that is in
 //! the vault only, and nothing here prints it.
@@ -55,9 +55,45 @@ pub fn preset(email: &str) -> Option<(&'static str, &'static str)> {
     Some((server, "Use an app password"))
 }
 
+/// The server of an account's contacts. The providers have another host for
+/// them than for calendars, on the same site. It goes by the server, not the email: the password is that
+/// server's, and must not go to a provider the account is not with
+pub fn card_server(user: &str, server: &str) -> String {
+    let server = if server.trim().is_empty() { preset(user).map_or("", |p| p.0) } else { server };
+    let server = crate::calsync::server_url(server);
+    let of = |site: &str| crate::dav::same_site(&server, site);
+    if of("https://caldav.fastmail.com/") {
+        "https://carddav.fastmail.com/".into()
+    } else if of("https://caldav.icloud.com/") {
+        "https://contacts.icloud.com/".into()
+    } else {
+        server
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn servers_for_contacts() {
+        let own = "https://cloud.example.org/dav/";
+        for (user, server, want) in [
+            ("ada@icloud.com", "https://caldav.icloud.com/", "https://contacts.icloud.com/"),
+            ("ada@fastmail.com", "https://caldav.fastmail.com/", "https://carddav.fastmail.com/"),
+            // their own domain, the server written by hand
+            ("ada@example.org", "caldav.fastmail.com", "https://carddav.fastmail.com/"),
+            ("ada", own, own),
+            // the password is the one of the server, whatever the user is called
+            ("ada@icloud.com", own, own),
+            ("ada@fastmail.com", "https://caldav.fastmail.com.example.org/", "https://caldav.fastmail.com.example.org/"),
+            ("ada@icloud.com", "", "https://contacts.icloud.com/"),
+        ] {
+            let got = card_server(user, server);
+            assert_eq!(got, want, "{user} {server}");
+            assert!(server.is_empty() || crate::dav::same_site(&got, &crate::calsync::server_url(server)));
+        }
+    }
 
     #[test]
     fn presets_for_icloud_and_fastmail() {

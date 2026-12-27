@@ -174,6 +174,7 @@ fn renew(s: &mut Store, id: &str, set_pass: impl FnOnce(&str) -> bool) -> Option
     let kept = set_pass(id);
     if kept {
         a.error.clear();
+        a.card_error.clear();
     }
     Some(kept)
 }
@@ -290,14 +291,9 @@ pub fn ask_remove(ui: &AppWindow, st: &State, id: &str) {
 
 /// The "Sync now" row. Call it with the state free
 pub fn sync(ui: &AppWindow, st: &Shared, id: &str) {
-    if ctl_caldav::syncing(id) {
-        // one that waits quietly says now what goes wrong
-        ctl_caldav::louder(id);
-        return synced(ui);
-    }
     // says so by itself when it cannot (no permission, vault locked).
     // While another account syncs, this one is next
-    ctl_caldav::sync_account(st, id, true);
+    ctl_caldav::sync_now(st, id);
     synced(ui);
 }
 
@@ -330,8 +326,8 @@ fn add(ui: &AppWindow, st: &Shared, user: &str, server: &str, pass: String) {
     let Some(n) = CHECKS.with(|c| c.borrow_mut().start()) else { return };
     g.set_acc_error("".into());
     g.set_acc_checking(true);
-    // without Calendar's Network permission the answer is that, at once
-    ctl_caldav::check(form.server.clone(), form.user.clone(), pass.clone(), move |r| answered(n, form, pass, r));
+    // without Calendar's Network permission the answer is that
+    ctl_caldav::check(form.server.clone(), form.user.clone(), pass.clone(), move |r| answered(n, form, pass, r.and_then(|c| c.calendars)));
 }
 
 /// The server's answer, on the interface thread
@@ -392,7 +388,7 @@ fn change(ui: &AppWindow, st: &Shared, id: &str, pass: String) {
     let Some(n) = CHECKS.with(|c| c.borrow_mut().start()) else { return };
     g.set_acc_error("".into());
     g.set_acc_checking(true);
-    ctl_caldav::check(a.server, a.user, pass.clone(), move |r| change_answered(n, a.id, pass, r));
+    ctl_caldav::check(a.server, a.user, pass.clone(), move |r| change_answered(n, a.id, pass, r.and_then(|c| c.calendars)));
 }
 
 /// The server's answer, on the interface thread. Until the vault has the

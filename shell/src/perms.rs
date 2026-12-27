@@ -83,10 +83,11 @@ pub fn of(app: &str) -> Vec<(&'static str, &'static str, &'static str)> {
     match app {
         "camera" => vec![CAM, MIC],
         "browser" => vec![NET],
-        // Calendar: the network only for calendars added by their link
-        "mail" | "novagram" | "store" | "calendar" => vec![NET, NOTIF],
+        // Calendar: the network only for calendars added by their link and
+        // those of accounts. Phone: only for the contacts of accounts
+        "mail" | "novagram" | "store" | "calendar" | "phone" => vec![NET, NOTIF],
         "weather" | "radio" | "maps" | "code" => vec![NET],
-        "phone" | "messages" | "files" | "settings" => vec![NOTIF],
+        "messages" | "files" | "settings" => vec![NOTIF],
         _ => vec![],
     }
 }
@@ -110,5 +111,7 @@ mod tests {
         assert!(of("camera").iter().any(|p| p.0 == "mic"));
         assert!(of("calculator").is_empty());
         assert!(of("calendar").iter().any(|p| p.0 == "net"));
+        assert_eq!(of("phone").iter().map(|p| p.0).collect::<Vec<_>>(), ["net", "notif"]);
+        assert_eq!(of("messages").iter().map(|p| p.0).collect::<Vec<_>>(), ["notif"]);
     }
 }
