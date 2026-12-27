@@ -4042,77 +4042,101 @@ msgstr "Il microfono non ha registrato niente"
 msgid "Hold the microphone to record, let go to send"
 msgstr "Tieni premuto il microfono per registrare, lascia per inviare"
 
-#: shell/src/calsync.rs:71
+#: shell/src/calsync.rs:72
 msgid "Wrong username or password"
 msgstr "Nome utente o password errati"
 
-#: shell/src/calsync.rs:72 shell/src/ctl_accounts.rs:90
+#: shell/src/calsync.rs:73 shell/src/ctl_accounts.rs:90
 msgid "This server needs https://"
 msgstr "Questo server richiede https://"
 
-#: shell/src/calsync.rs:73 shell/src/ctl_accounts.rs:351
+#: shell/src/calsync.rs:74 shell/src/ctl_accounts.rs:351
 msgid "No calendars found at this address"
 msgstr "Nessun calendario a questo indirizzo"
 
-#: shell/src/calsync.rs:74
+#: shell/src/calsync.rs:75
 msgid "The server is full"
 msgstr "Il server è pieno"
 
-#: shell/src/calsync.rs:76
+#: shell/src/calsync.rs:77
 msgid "No network"
 msgstr "Nessuna rete"
 
-#: shell/src/calsync.rs:77 shell/src/calsync.rs:646
+#: shell/src/calsync.rs:78 shell/src/calsync.rs:673 shell/src/contactsync.rs:282
 msgid "The server did not answer"
 msgstr "Il server non ha risposto"
 
-#: shell/src/calsync.rs:298 shell/src/calsync.rs:408
+#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:201
 msgid "“%1” could not be changed on the server."
 msgstr "Non è stato possibile modificare “%1” sul server."
 
-#: shell/src/calsync.rs:302
+#: shell/src/calsync.rs:321 shell/src/contactsync.rs:200 shell/src/contactsync.rs:239
 msgid "“%1” could not be saved to %2. It is kept on this phone."
 msgstr "Non è stato possibile salvare “%1” in %2. Resta su questo telefono."
 
-#: shell/src/calsync.rs:311
+#: shell/src/calsync.rs:330
 msgid "“%1” could not be moved to %2. It is back in %3."
 msgstr "Non è stato possibile spostare “%1” in %2. È tornato in %3."
 
-#: shell/src/calsync.rs:395 shell/src/calsync.rs:420
+#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:216
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr "Il server non accetta ancora “%1”. Resta su questo telefono e si riproverà."
 
-#: shell/src/calsync.rs:403 shell/src/ctl_caldav.rs:824
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:208 shell/src/ctl_caldav.rs:824
 msgid "“%1” was deleted on the server."
 msgstr "“%1” è stato eliminato sul server."
 
-#: shell/src/calsync.rs:420
+#: shell/src/calsync.rs:439 shell/src/contactsync.rs:216
 msgid "The server does not delete “%1” yet. It is tried again."
 msgstr "Il server non elimina ancora “%1”. Si riproverà."
 
-#: shell/src/calsync.rs:611
+#: shell/src/calsync.rs:630 shell/src/contactsync.rs:104
 msgid "Something in this account could not be read"
 msgstr "Qualcosa in questo account non si può leggere"
 
-#: shell/src/calsync.rs:685
+#: shell/src/calsync.rs:712
 msgid "The calendar could not be saved on the phone"
 msgstr "Non è stato possibile salvare il calendario sul telefono"
 
-#: shell/src/calsync.rs:915
+#: shell/src/calsync.rs:942
 msgid "The server lists no calendars for this account"
 msgstr "Il server non elenca nessun calendario per questo account"
 
-#: shell/src/calsync.rs:1110
+#: shell/src/calsync.rs:1137
 msgid "“%1” could not be removed from %2: that calendar is no longer on the server."
 msgstr "“%1” non è stato rimosso da %2: quel calendario non è più sul server."
 
-#: shell/src/calsync.rs:1126
+#: shell/src/calsync.rs:1153
 msgid "The calendar of “%1” is no longer on the server. The event is kept on this phone."
 msgstr "Il calendario di “%1” non è più sul server. L'evento resta su questo telefono."
 
 #: shell/src/calview.rs:35
 msgid "On this phone"
 msgstr "Su questo telefono"
+
+#: shell/src/contactsync.rs:199 shell/src/ctl_caldav.rs:822
+msgid "“%1” was changed on the server. The server copy is kept."
+msgstr "“%1” è stato modificato sul server. Resta la versione del server."
+
+#: shell/src/contactsync.rs:237
+msgid "“%1” could not be removed from %2: that address book is no longer on the server."
+msgstr "Impossibile eliminare “%1” da %2: quella rubrica non è più sul server."
+
+#: shell/src/contactsync.rs:241
+msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
+msgstr "La rubrica di “%1” non è più sul server. Il contatto resta su questo telefono."
+
+#: shell/src/contactsync.rs:336
+msgid "No contacts found at this address"
+msgstr "Nessun contatto a questo indirizzo"
+
+#: shell/src/contactsync.rs:344
+msgid "The server lists no address books for this account"
+msgstr "Il server non elenca rubriche per questo account"
+
+#: shell/src/contactsync.rs:635
+msgid "The contacts could not be saved on the phone"
+msgstr "Impossibile salvare i contatti sul telefono"
 
 #: shell/src/controller.rs:1377
 msgid "%1 of %2 MB"
@@ -4533,10 +4557,6 @@ msgstr "Questo evento non esiste più"
 #: shell/src/ctl_caldav.rs:817
 msgid "“%1” can no longer be changed on this phone."
 msgstr "“%1” non si può più modificare su questo telefono."
-
-#: shell/src/ctl_caldav.rs:822
-msgid "“%1” was changed on the server. The server copy is kept."
-msgstr "“%1” è stato modificato sul server. Resta la versione del server."
 
 #: shell/src/ctl_caldav.rs:836
 msgid "This event could not be changed. Update your calendars and try again"
@@ -5366,11 +5386,11 @@ msgstr "Nessuna connessione al servizio meteo. Mostro l'ultima previsione"
 msgid "No GPS signal yet. Try outside or near a window, then tap again"
 msgstr "Ancora nessun segnale GPS. Prova all'aperto o vicino a una finestra, poi tocca di nuovo"
 
-#: shell/src/lib.rs:145
+#: shell/src/lib.rs:146
 msgid "Sesto Calende"
 msgstr "Sesto Calende"
 
-#: shell/src/lib.rs:146
+#: shell/src/lib.rs:147
 msgid "Mostly sunny"
 msgstr "Per lo più soleggiato"
 

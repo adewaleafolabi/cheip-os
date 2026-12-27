@@ -24,6 +24,7 @@ pub mod calview;
 pub mod controller;
 pub mod ctl_cal;
 pub mod calsync;
+pub mod contactsync;
 pub mod ctl_caldav;
 pub mod ctl_accounts;
 pub mod ctl_comm;

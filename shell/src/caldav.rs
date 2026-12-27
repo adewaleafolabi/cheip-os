@@ -87,6 +87,18 @@ pub struct SyncOut {
     /// list of the window was cut short or in doubt. Only a complete
     /// daily pass counts as done
     pub complete: bool,
+    /// Of an address book: the changes never came to an end, the server has
+    /// more from `sync_token` on. So what is in no list here can still have
+    /// changed, `complete` or not. Always false for a calendar
+    pub more: bool,
+}
+
+impl SyncOut {
+    /// Nothing the server has is left out: what it does not name is not
+    /// there, or as it was
+    pub fn whole(&self) -> bool {
+        self.complete && !self.more
+    }
 }
 
 const PRINCIPAL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -394,6 +406,7 @@ impl<'a> Sync<'a> {
         let mut token = self.s.sync_token.to_string();
         // the last word on each resource; no etag: deleted
         let mut seen: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+        let mut unended = true;
         for _ in 0..MAX_PARTS {
             let m = match self.report(&DELTA.replace("{token}", &escape(&token)), "0") {
                 Err(DavError::Status(400 | 403 | 409 | 410 | 412)) => return Ok(None),
@@ -413,6 +426,7 @@ impl<'a> Sync<'a> {
                 token = m.sync_token;
             }
             if !more {
+                unended = false;
                 break;
             }
             if !moved {
@@ -421,7 +435,7 @@ impl<'a> Sync<'a> {
         }
         // when the parts never end, the last token is a good place to go
         // on from at the next sync
-        let mut out = SyncOut { ctag: self.s.ctag.to_string(), unchanged: seen.is_empty(), ..Default::default() };
+        let mut out = SyncOut { ctag: self.s.ctag.to_string(), unchanged: seen.is_empty(), more: unended && self.kind == Kind::Book, ..Default::default() };
         let (mut want, mut gone) = (Wanted::new(), Wanted::new());
         for (key, (href, etag)) in seen {
             match etag {
@@ -611,6 +625,9 @@ pub fn sync_book(http: &dyn Http, s: &SyncIn, group: &mut dyn FnMut(&SyncOut) ->
 
 // ---- one card as it is stored ----
 
+/// `read_card`'s error for a card whose letters are lost: it stays so
+pub const NOT_UTF8: &str = "the card is not UTF-8";
+
 /// One card as the server stores it: (etag, raw). None: it is not there.
 /// An address book that is itself gone is an error (`NotFound`).
 ///
@@ -680,7 +697,7 @@ fn stored(http: &dyn Http, url: &str) -> Result<Option<(String, String)>, DavErr
     // letters that were not UTF-8 are lost by now: written back, they
     // would be lost on the server too
     if card.1.contains('\u{fffd}') && !sum(&card) && !fits(&card) {
-        return Err(DavError::Net("the card is not UTF-8".into()));
+        return Err(DavError::Net(NOT_UTF8.into()));
     }
     Ok(Some(card))
 }
@@ -1645,6 +1662,38 @@ mod tests {
         let end = end.unwrap();
         assert_eq!((hrefs(&g[0]), end.complete, end.sync_token.as_str()), (vec![vcf("y").as_str()], false, "t1"));
         assert!(end.removed.is_empty());
+    }
+
+    #[test]
+    fn changes_without_an_end_say_so() {
+        let n = Cell::new(0);
+        let f = Fake::new(|c| match kind(c) {
+            "delta" => {
+                n.set(n.get() + 1);
+                multi(&(tag(&format!("{BDIR}{:03}.vcf", n.get()), "1") + &bare(BDIR, 507) + &token(&format!("n{}", n.get()))))
+            }
+            _ => all_cards(c),
+        });
+        let end = sync_groups(&f, &book("", "t1", &[]), 9).1.unwrap();
+        assert_eq!((end.complete, end.more, end.whole()), (true, true, false));
+        assert_eq!(end.sync_token, format!("n{MAX_PARTS}"), "the next one goes on from there");
+        // a calendar's result says nothing of it
+        let f = Fake::new(|_| {
+            n.set(n.get() + 1);
+            multi(&(bare(DIR, 507) + &token(&format!("n{}", n.get()))))
+        });
+        let o = sync(&f, &input("", "t1", &[])).unwrap();
+        assert!(o.complete && !o.more);
+        // one that ends in its last part has no more
+        n.set(0);
+        let f = Fake::new(|c| match kind(c) {
+            "delta" => {
+                n.set(n.get() + 1);
+                multi(&(if n.get() < MAX_PARTS { bare(BDIR, 507) } else { String::new() } + &token(&format!("n{}", n.get()))))
+            }
+            _ => all_cards(c),
+        });
+        assert!(sync_groups(&f, &book("", "t1", &[]), 9).1.unwrap().whole());
     }
 
     #[test]

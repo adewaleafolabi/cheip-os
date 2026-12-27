@@ -43,8 +43,9 @@ pub trait Desk {
     fn show(&self);
 }
 
-/// The server, for as long as the user lets the Calendar talk to it
-struct Allowed<'a, D: Desk>(&'a dyn Http, &'a D);
+/// The server, for as long as the user lets this part of the account talk
+/// to it
+pub(crate) struct Allowed<'a, D: Desk>(pub &'a dyn Http, pub &'a D);
 
 impl<D: Desk> Http for Allowed<'_, D> {
     fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Resp, String> {
@@ -134,26 +135,44 @@ fn seen(raw: &str, uid: &str) -> Option<String> {
 /// just before (`Run::send`), and must at least still be there
 pub fn upload(http: &dyn Http, cal_url: &str, p: &Pending) -> Upload {
     let url = join(cal_url, &p.href);
-    let etag = strong(&p.etag_seen);
-    let known = !etag.is_empty();
-    let etag = if etag.starts_with('"') { etag.to_string() } else { format!("\"{etag}\"") };
-    let r = if is_delete(p) {
-        let h = [("If-Match", etag.as_str())];
-        request(http, "DELETE", &url, None, "", if known { &h } else { &[] })
-    } else {
-        let when = match (p.is_new, known) {
-            (true, _) => ("If-None-Match", "*"),
-            (false, true) => ("If-Match", etag.as_str()),
-            (false, false) => ("If-Match", "*"),
-        };
-        // a text that came inside XML has lost its CRs; iCalendar wants them
-        let body = p.body.replace("\r\n", "\n").replace('\n', "\r\n");
-        request(http, "PUT", &url, None, &body, &[("Content-Type", "text/calendar; charset=utf-8"), when])
+    if is_delete(p) {
+        return delete(http, &url, &p.etag_seen);
+    }
+    // a text that came inside XML has lost its CRs; iCalendar wants them
+    let body = p.body.replace("\r\n", "\n").replace('\n', "\r\n");
+    put(http, &url, "text/calendar; charset=utf-8", &body, (!p.is_new).then_some(&p.etag_seen))
+}
+
+/// `If-Match` wants the quotes
+fn quoted(etag: &str) -> String {
+    if etag.starts_with('"') { etag.to_string() } else { format!("\"{etag}\"") }
+}
+
+/// `etag`: the version to replace, "" for any that is there. None: only
+/// when nothing is there
+pub(crate) fn put(http: &dyn Http, url: &str, kind: &str, body: &str, etag: Option<&str>) -> Upload {
+    let etag = etag.map(strong).map(|e| if e.is_empty() { "*".to_string() } else { quoted(e) });
+    let when = match &etag {
+        Some(e) => ("If-Match", e.as_str()),
+        None => ("If-None-Match", "*"),
     };
+    answer(url, request(http, "PUT", url, None, body, &[("Content-Type", kind), when]))
+}
+
+/// `etag`: the version to delete, "" for any
+pub(crate) fn delete(http: &dyn Http, url: &str, etag: &str) -> Upload {
+    let etag = strong(etag);
+    let quoted = quoted(etag);
+    let h = [("If-Match", quoted.as_str())];
+    answer(url, request(http, "DELETE", url, None, "", if etag.is_empty() { &[] } else { &h }))
+}
+
+/// What the server made of a change sent to `url`
+fn answer(url: &str, r: Result<(String, Resp), DavError>) -> Upload {
     let path = |u: &str| url::Url::parse(u).map(|u| u.path().to_string()).unwrap_or_default();
     match r {
         // sent on to a sign-in page, which says 200 to anything
-        Ok((at, r)) if r.etag.is_empty() && path(&at) != path(&url) => Upload::Retry(DavError::Status(302)),
+        Ok((at, r)) if r.etag.is_empty() && path(&at) != path(url) => Upload::Retry(DavError::Status(302)),
         Ok((_, r)) => Upload::Done { etag: strong(&r.etag).to_string() },
         // saved; only the answer's text was too long
         Err(DavError::TooBig) => Upload::Done { etag: String::new() },
@@ -520,7 +539,7 @@ enum Fail {
 }
 
 /// Why a part of the sync ended early
-enum End {
+pub(crate) enum End {
     /// The screen is off, the permission is gone or the shell is closing:
     /// nobody's fault, no message
     Quiet,
@@ -621,6 +640,21 @@ pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str
     })
 }
 
+/// Is there no use in going on with the account after this error? No
+/// connection, a wrong password, a full or busy server: the rest would fail
+/// as well. `broken`: an answer was cut off before; the second time, the
+/// connection is gone
+pub(crate) fn stops(e: &DavError, broken: &mut bool) -> bool {
+    let cut = matches!(e, DavError::Net(w) if w == "Network Error");
+    let stop = match e {
+        DavError::Auth | DavError::Full | DavError::NeedsHttps | DavError::Status(429 | 503) => true,
+        DavError::Net(w) => no_network(w) || (cut && *broken),
+        _ => false,
+    };
+    *broken |= cut;
+    stop
+}
+
 impl<D: Desk> Run<'_, D> {
     fn check(&self) -> Result<(), End> {
         if self.desk.go_on() { Ok(()) } else { Err(End::Quiet) }
@@ -630,17 +664,10 @@ impl<D: Desk> Run<'_, D> {
         self.desk.with(f).ok_or(End::Quiet)
     }
 
-    /// Something failed. No connection, a wrong password, a full or busy
-    /// server: the rest would fail as well, stop. Anything else is this
-    /// one's own trouble: remember it for the account, and go on
+    /// Something failed. When it is not a reason to stop (`stops`) it is
+    /// this one's own trouble: remember it for the account, and go on
     fn trouble(&mut self, e: DavError) -> Result<(), End> {
-        let cut = matches!(&e, DavError::Net(w) if w == "Network Error");
-        let stop = match &e {
-            DavError::Auth | DavError::Full | DavError::NeedsHttps | DavError::Status(429 | 503) => true,
-            DavError::Net(w) => no_network(w) || (cut && self.broken),
-            _ => false,
-        };
-        self.broken |= cut;
+        let stop = stops(&e, &mut self.broken);
         self.refused |= e == DavError::Auth;
         // here it is a calendar or an event, not the address of the account
         let text = if e == DavError::NotFound { tr("The server did not answer") } else { error_text(&e) };
@@ -1087,7 +1114,7 @@ fn undo_lost_moves(s: &mut Store) -> Vec<Next> {
 
 /// A second list without a calendar says it is gone only this many seconds
 /// after the first: a fault of the server can last a while
-const MISSING: i64 = 300;
+pub(crate) const MISSING: i64 = 300;
 
 /// What waits for calendars the server no longer lists. At first it is held
 /// (`AccountCal::missing_since`): one list can be wrong. When a later one

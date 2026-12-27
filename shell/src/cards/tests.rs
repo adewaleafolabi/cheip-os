@@ -1107,3 +1107,19 @@ fn a_later_answer_names_no_address() {
     s.take_cards("a1/b1", &out);
     assert_eq!((id(&s, "Ada"), &s.cards.contacts[0].href, s.cards.contacts.len()), (a, &theirs, 1));
 }
+
+#[test]
+fn changes_without_an_end_are_no_proof() {
+    let (mut s, a, theirs, out) = renamed();
+    s.save_person(a, "", edit("Ada L.", &[("1", Some(0))]));
+    let ours = ours_of(&s);
+    let (c, t) = tokens(&s, "a1/b1");
+    let end = SyncOut { removed: vec![ours], sync_token: "t2".into(), complete: true, more: true, ..Default::default() };
+    s.take_cards("a1/b1", &end);
+    s.set_book_state("a1/b1", (&c, &t), &end);
+    // it goes on from the new token, and the flags stay
+    assert_eq!(tokens(&s, "a1/b1").1, "t2");
+    assert!(s.cards.contacts[0].unseen && s.data.card_changes[0].unseen && !s.cards.contacts[0].etag.is_empty());
+    s.take_cards("a1/b1", &out);
+    assert_eq!((id(&s, "Ada L."), &s.cards.contacts[0].href, s.cards.contacts.len()), (a, &theirs, 1));
+}

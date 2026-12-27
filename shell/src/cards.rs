@@ -583,8 +583,8 @@ impl Store {
     /// is the server's from now on: `is_new` ends, the change stays. One
     /// that was sent and turns up under an address of the server's own moves
     /// there. Until then (`unseen`) `removed` counts for it only when `out` is
-    /// `complete`: its card can be among those that were not read. The groups
-    /// are never `complete`, so the end has to come here too.
+    /// `whole`: its card can be among those that were not read. The groups
+    /// are never `whole`, so the end has to come here too.
     ///
     /// The tokens are not touched (`set_book_state`). The caller saves
     /// cards.json, then data.json
@@ -610,7 +610,7 @@ impl Store {
         if !gone.is_empty() {
             let puts: HashSet<i64> = self.data.card_changes.iter().filter(|c| !c.is_delete()).map(|c| c.contact).collect();
             self.cards.contacts.retain_mut(|c| {
-                if c.book != book || !gone.contains(c.href.as_str()) || (c.unseen && !out.complete) {
+                if c.book != book || !gone.contains(c.href.as_str()) || (c.unseen && !out.whole()) {
                     return true;
                 }
                 // `card_refused` looks at this: it must not stay for ever
@@ -680,7 +680,7 @@ impl Store {
     /// from. When the book has others by now, `compare_all` came in between:
     /// nothing is stored, and the next sync compares everything.
     ///
-    /// A complete sync ends every `unseen` of the book: a card of ours under
+    /// A `whole` one ends every `unseen` of the book: a card of ours under
     /// another address was found by now. That is true only of cards sent
     /// before the sync began. So the caller sends the changes of a book and
     /// downloads it one after the other, never at the same time: no
@@ -693,7 +693,7 @@ impl Store {
             return;
         }
         (b.ctag, b.sync_token) = (out.ctag.clone(), out.sync_token.clone());
-        if out.complete {
+        if out.whole() {
             self.data.card_changes.iter_mut().filter(|c| c.book == book).for_each(|c| c.unseen = false);
             self.cards.contacts.iter_mut().filter(|c| c.book == book).for_each(|c| c.unseen = false);
         }
