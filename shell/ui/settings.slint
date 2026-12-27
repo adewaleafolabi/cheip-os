@@ -73,8 +73,8 @@ component GenRow inherits GroupItem {
     }
     if root.item.glyph != "": Icon { x: 18px; d: root.item.glyph; size: 24px; tint: root.item.kind == 7 ? Theme.error : Theme.on-surface-variant; y: root.item.kind == 4 ? 16px : (parent.height - 24px) / 2; }
     property <length> tx: root.item.glyph != "" ? 58px : 20px;
-    // a switch that waits for a server (its value): the wheel is beside it
-    property <bool> waits: root.item.kind == 2 && root.item.value > 0;
+    // the wheel is beside the switch
+    property <bool> waits: root.item.kind == 2 && root.item.busy;
     gl := VerticalLayout {
         visible: root.item.kind != 8;
         x: root.tx; y: root.item.kind == 4 ? 12px : 0px; height: root.item.kind == 4 ? 32px : parent.height;
@@ -85,9 +85,8 @@ component GenRow inherits GroupItem {
         if root.has-sub && root.item.kind != 4: Text { text: root.item.subtitle; color: root.item.kind == 9 ? Theme.on-surface-variant.with-alpha(0.7) : Theme.on-surface-variant; font-family: Theme.body; font-size: 14px; wrap: word-wrap; }
         if root.item.fault != "": Text { text: root.item.fault; color: Theme.error; font-family: Theme.body; font-size: 14px; wrap: word-wrap; }
     }
-    // applying, or an action that goes on by itself (kind 6, on): a turning
-    // wheel at the end of the row
-    if (root.item.key != "" && root.item.key == Settings.busy-key) || (root.item.kind == 6 && root.item.on) || root.waits: Rectangle {
+    // applying, or something that goes on by itself: a turning wheel
+    if (root.item.key != "" && root.item.key == Settings.busy-key) || root.item.busy: Rectangle {
         x: parent.width - (root.item.kind == 2 ? 104px : 44px); y: root.item.kind == 4 ? 14px : (parent.height - 26px) / 2;
         width: 26px; height: 26px;
         CheipLoader { size: 22px; }
@@ -1329,16 +1328,15 @@ export component SettingsApp inherits Rectangle {
     }
     if Settings.acc-open && Settings.acc-change-id == "": AccountForm { }
     if Settings.acc-open && Settings.acc-change-id != "": PasswordForm { }
-    // An account goes, or (acc-change-id: it stays) a part of it is switched
-    // off: what is lost with it
+    // An account goes, or a part of it is switched off: what is lost with it
     if Settings.acc-ask-id != "": Dialog {
         DialogTitle { text: Settings.acc-ask-title; }
         DialogText { text: Settings.acc-ask-text; }
         HorizontalLayout {
             spacing: 8px; alignment: end;
             PillButton { label: @tr("Cancel"); clicked => { Settings.acc-close(); } }
-            if Settings.acc-change-id == "": PillButton { label: @tr("Remove"); danger: true; clicked => { Settings.remove-account(Settings.acc-ask-id); } }
-            if Settings.acc-change-id != "": PillButton { label: @tr("Turn off"); danger: true; clicked => { Settings.row-clicked(Settings.acc-ask-id); } }
+            if !Settings.acc-ask-off: PillButton { label: @tr("Remove"); danger: true; clicked => { Settings.remove-account(Settings.acc-ask-id); } }
+            if Settings.acc-ask-off: PillButton { label: @tr("Turn off"); danger: true; clicked => { Settings.turn-off-part(Settings.acc-ask-id); } }
         }
     }
     // Choice sheet: the options of a list row, the current one marked

@@ -63,6 +63,8 @@ export struct CityRow { city: string, time: string, diff: string, night: bool, h
 export struct LapRow { n: int, lap: string, total: string }
 // Riga di impostazioni: 0 titolo sezione, 1 pagina, 2 interruttore, 3 valore, 4 cursore, 5 scelta, 6 azione, 7 azione pericolosa, 8 testo
 export struct SRow { kind: int, key: string, title: string, subtitle: string, glyph: string, on: bool, value: float,
+    // it goes on by itself: a wheel turns at the end of the row
+    busy: bool,
     // what went wrong, in red under the subtitle
     fault: string }
 export struct Swatch { id: int, label: string, primary: color, secondary: color, tertiary: color, selected: bool }
@@ -1118,13 +1120,11 @@ export global Settings {
     in property <string> name-title;
     in property <string> name-text;
     callback name-done(string);
-    // Settings > Accounts: the sheet that adds a calendar account. The
+    // Settings > Accounts: the sheet that adds an account. The
     // password is only in its field, which goes away with the sheet
     in property <bool> acc-open: false;
     in property <bool> acc-checking: false;
     in property <string> acc-error: "";
-    // the calendars of the account just added; none: still the form
-    in property <[string]> acc-found;
     // email or username, server, password
     callback add-account(string, string, string);
     // the same sheet for a new password of the account with this id ("":
@@ -1138,11 +1138,15 @@ export global Settings {
     pure callback acc-hint(string) -> string;
     // closes the sheet and the question; a running check adds nothing
     callback acc-close();
-    // the question before the account with this id is removed ("": none)
+    // the question before an account is removed or, with acc-ask-off, a part
+    // of it is switched off. "": none; else what its button gives back: the
+    // account's id, or the part and the id
     in property <string> acc-ask-id: "";
+    in property <bool> acc-ask-off: false;
     in property <string> acc-ask-title;
     in property <string> acc-ask-text;
     callback remove-account(string);
+    callback turn-off-part(string);
     in-out property <string> page: "";
     // wide screens: the entry of the list the page on the right belongs to
     // (it stays while you go deeper: Network, then Wi-Fi)

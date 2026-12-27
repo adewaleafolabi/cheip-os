@@ -147,12 +147,12 @@ fn bt_tap(ui: &AppWindow, mac: &str) {
 const CUSTOM: [&str; 10] = ["wifi", "sound", "battery", "storage", "android", "update", "appinfo", "style", "display", "keyboard"];
 
 fn row(kind: i32, key: &str, title: &str, sub: &str, glyph: SharedString, on: bool, value: f32) -> SRow {
-    SRow { kind, key: key.into(), title: crate::i18n::tr(title).into(), subtitle: crate::i18n::tr(sub).into(), glyph, on, value, fault: "".into() }
+    SRow { kind, key: key.into(), title: crate::i18n::tr(title).into(), subtitle: crate::i18n::tr(sub).into(), glyph, on, value, busy: false, fault: "".into() }
 }
 /// A row whose words are the user's or a server's: never translated.
 /// `fault`: what went wrong, on a line of its own under the subtitle
 fn own(kind: i32, key: &str, title: &str, sub: &str, glyph: SharedString, fault: &str) -> SRow {
-    SRow { kind, key: key.into(), title: title.into(), subtitle: sub.into(), glyph, on: false, value: 0.0, fault: fault.into() }
+    SRow { kind, key: key.into(), title: title.into(), subtitle: sub.into(), glyph, on: false, value: 0.0, busy: false, fault: fault.into() }
 }
 fn h(t: &str) -> SRow {
     row(0, "", t, "", "".into(), false, 0.0)
@@ -399,7 +399,7 @@ fn credit_rows() -> Vec<SRow> {
     }
     let mut v = vec![h("Credits"), note("Cheip OS is made with people who port it to their phones, build apps, translate and test. Thank you!")];
     for p in people {
-        v.push(SRow { kind: 3, key: "".into(), title: p.who.into(), subtitle: p.did.into(), glyph: "".into(), on: false, value: 0.0, fault: "".into() });
+        v.push(SRow { kind: 3, key: "".into(), title: p.who.into(), subtitle: p.did.into(), glyph: "".into(), on: false, value: 0.0, busy: false, fault: "".into() });
     }
     v
 }
@@ -814,10 +814,10 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let Some(a) = st.store.data.accounts.iter().find(|a| a.id == id) else {
                 return ("Accounts".into(), vec![note("This account is no longer there")]);
             };
-            let (status, failed) = crate::ctl_accounts::shown_status(a, chrono::Local::now());
+            let (status, failed) = crate::ctl_accounts::page_status(a, chrono::Local::now());
             // what it is used for comes first: right after it was added this
-            // says what was found. `value`: the wheel turns beside the switch
-            let mut v: Vec<SRow> = crate::ctl_accounts::shown_switches(a).into_iter().map(|p| SRow { on: p.on, value: f32::from(u8::from(p.looking)), ..own(2, &p.key, &p.name, &p.note, "".into(), &p.fault) }).collect();
+            // says what was found
+            let mut v: Vec<SRow> = crate::ctl_accounts::shown_switches(a).into_iter().map(|p| SRow { on: p.on, busy: p.looking, ..own(if p.stuck { 9 } else { 2 }, &p.key, &p.name, &p.note, "".into(), &p.fault) }).collect();
             // not twice, when a switch says it already
             let off = accounts_net_off().filter(|n| v.iter().all(|r| r.subtitle != n.title));
             v.extend(off);
@@ -825,13 +825,15 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             v.push(if failed { own(3, "", &tr("Status"), "", "".into(), &status) } else { own(3, "", &tr("Status"), &status, "".into(), "") });
             // used for nothing: nothing to sync
             if a.cal || a.contacts {
-                // `on`: the wheel turns
-                v.push(SRow { on: crate::ctl_caldav::syncing(id), ..act(&format!("{}{id}", crate::ctl_accounts::SYNC), "Sync now", "", i.get_sync()) });
+                v.push(SRow { busy: crate::ctl_caldav::syncing(id), ..act(&format!("{}{id}", crate::ctl_accounts::SYNC), "Sync now", "", i.get_sync()) });
             }
             let cals: Vec<SRow> = st.store.data.account_cals.iter().filter(|c| c.account == id).map(|c| own(3, "", &crate::calview::name(c), &if c.writable { String::new() } else { tr("Read only") }, i.get_calendar(), "")).collect();
             if !cals.is_empty() {
                 v.push(h("Calendars"));
                 v.extend(cals);
+                if !crate::controller::removed("calendar") {
+                    v.push(note("Show or hide them in Calendar"));
+                }
             }
             let (books, choose) = crate::ctl_accounts::books(&st.store.data, id);
             if !books.is_empty() {
@@ -963,7 +965,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
         "reset" => ("Reset options".into(), vec![
             act("act:resetnet", "Reset Wi-Fi, mobile & Bluetooth", "Forget saved networks and paired devices", i.get_wifi_off()),
             act("act:resetprefs", "Reset app preferences", "Settings go back to their defaults, some after a restart. The screen lock stays", i.get_tune()),
-            danger("act:erase", "Erase all data", &tr(if ERASE_ARMED.with(|e| e.get()) { "Tap again to erase notes, messages, calls, contacts, alarms, events and calendar accounts" } else { "Notes, messages, contacts, alarms, events, calendar accounts" })),
+            danger("act:erase", "Erase all data", &tr(if ERASE_ARMED.with(|e| e.get()) { "Tap again to erase notes, messages, calls, contacts, alarms, events and accounts" } else { "Notes, messages, contacts, alarms, events, accounts" })),
         ]),
         "developer" => ("Developer options".into(), vec![
             sw("p:fps", "Show frame rate", "Frames per second and renderer, in a corner", pb(st, "fps", false)),
@@ -1594,11 +1596,6 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::ctl_accounts::open_change(&ui, &s, id);
         } else if let Some(id) = key.strip_prefix(crate::ctl_accounts::REMOVE) {
             crate::ctl_accounts::ask_remove(&ui, &s, id);
-        } else if let Some(rest) = key.strip_prefix(crate::ctl_accounts::OFF) {
-            drop(s);
-            if let Some(st) = shared() {
-                crate::ctl_accounts::off_confirmed(&ui, &st, rest);
-            }
         } else if key == "act:devname" {
             let g = ui.global::<Settings>();
             g.set_name_title(crate::i18n::tr("Device name").into());

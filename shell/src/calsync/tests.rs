@@ -977,6 +977,60 @@ fn removed_or_erased_during_the_sync() {
     assert!(p.titles().is_empty() && p.files.borrow().is_empty());
 }
 
+/// Calendar goes off during a sync, or off and on again: what that one says
+/// at its end is not true for the account as it is now
+#[test]
+fn switched_off_during_the_sync() {
+    for again in [false, true] {
+        for down in [false, true] {
+            for kind in ["list", "delta"] {
+                let (p, h) = synced();
+                let p = std::rc::Rc::new(p);
+                h.set("b", &text("b", "Other", OLD));
+                let q = p.clone();
+                *h.during.borrow_mut() = Some((kind, Box::new(move || {
+                    let mut s = q.store.borrow_mut();
+                    let ids = s.calendars_off("a1").cals;
+                    if again {
+                        s.data.accounts[0].cal = true;
+                        let _ = s.set_account_cals("a1", &[RemoteCal { href: URL.into(), name: "Work".into(), writable: true, ..Default::default() }]);
+                    }
+                    drop(s);
+                    q.forget(&ids);
+                })));
+                if down {
+                    h.fail(kind, Fault::Status(503));
+                }
+                let o = p.sync(&h);
+                let why = format!("again {again} down {down} {kind}");
+                assert_eq!((p.account().last_sync, p.account().error.as_str()), (0, ""), "{why}");
+                assert_eq!((o.error, o.next), (None, Pause::None), "nothing holds back the first sync: {why}");
+                assert!(p.titles().is_empty() && p.files.borrow().is_empty(), "{why}");
+                if again {
+                    p.sync(&h);
+                    assert_eq!(p.account().last_sync, p.now.get());
+                    settled(&p, &h, &["A", "Other"]);
+                }
+            }
+        }
+    }
+}
+
+/// ...and when it stopped on something nobody thought of
+#[test]
+fn a_panic_after_calendar_went_off() {
+    let (p, h) = synced();
+    let p = std::rc::Rc::new(p);
+    let q = p.clone();
+    *h.during.borrow_mut() = Some(("delta", Box::new(move || {
+        let _ = q.store.borrow_mut().calendars_off("a1");
+        q.store.borrow_mut().data.accounts[0].cal = true;
+        panic!("as a test");
+    })));
+    let o = run_guarded(&h, &*p, "a1", ZONE, today(), 5000);
+    assert_eq!((o.error, o.next, p.account().error.as_str()), (None, Pause::None, ""));
+}
+
 #[test]
 fn stops_when_the_screen_goes_off() {
     let (p, h) = synced();

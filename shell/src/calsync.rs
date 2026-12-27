@@ -551,6 +551,8 @@ struct Run<'a, D: Desk> {
     http: &'a dyn Http,
     desk: &'a D,
     account: &'a str,
+    /// `Account::cal_turn` when it began
+    turn: u32,
     zone: &'a str,
     today: NaiveDate,
     toasts: Vec<String>,
@@ -577,7 +579,26 @@ struct Run<'a, D: Desk> {
 /// One account, once: the list of calendars, the queue, each calendar.
 /// `zone`: the phone's IANA zone. `at`: when it began (Unix seconds)
 pub fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str, today: NaiveDate, at: i64) -> Outcome {
-    let mut r = Run { http, desk, account, zone, today, toasts: Vec::new(), touched: BTreeSet::new(), partial: false, first: None, broken: false, more: BTreeSet::new(), lost: false, at, news: false, refused: false };
+    match turn_of(desk, account) {
+        Some(turn) => run_turn(http, desk, account, turn, zone, today, at),
+        None => Outcome::default(),
+    }
+}
+
+/// The account's `cal_turn`. None: nothing to sync
+fn turn_of<D: Desk>(desk: &D, account: &str) -> Option<u32> {
+    let id = account.to_string();
+    desk.with(move |s| s.data.accounts.iter().find(|a| a.id == id && a.cal).map(|a| a.cal_turn)).flatten()
+}
+
+/// The account, when Calendar has been on since the sync began. Off, or off
+/// and on again: what that sync found is not for the account as it is now
+fn same_turn<'a>(s: &'a mut Store, id: &str, turn: u32) -> Option<&'a mut Account> {
+    s.data.accounts.iter_mut().find(|a| a.id == id && a.cal && a.cal_turn == turn)
+}
+
+fn run_turn<D: Desk>(http: &dyn Http, desk: &D, account: &str, turn: u32, zone: &str, today: NaiveDate, at: i64) -> Outcome {
+    let mut r = Run { http, desk, account, turn, zone, today, toasts: Vec::new(), touched: BTreeSet::new(), partial: false, first: None, broken: false, more: BTreeSet::new(), lost: false, at, news: false, refused: false };
     let end = r.all();
     // what the server's copy won is true on the screen as well
     for cal in std::mem::take(&mut r.touched) {
@@ -592,8 +613,7 @@ pub fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str
     };
     let (e, news) = (error.clone(), r.news || !r.toasts.is_empty());
     let waits = desk.with(move |s| {
-        // removed in the meantime: nothing to write
-        let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id) else { return false };
+        let a = same_turn(s, &id, turn)?;
         match e {
             Some(e) => a.error = e,
             None if partial => {}
@@ -606,15 +626,19 @@ pub fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str
         let cals: HashSet<&str> = s.data.account_cals.iter().filter(|c| c.account == id).map(|c| c.id.as_str()).collect();
         // one that was sent already, or whose calendar is missing. A newer
         // change has its own turn
-        s.data.pending.iter().any(|p| cals.contains(p.cal.as_str()) && p.moved.is_none() && (p.tried || p.told || s.data.account_cals.iter().any(|c| c.id == p.cal && c.missing_since != 0)))
+        Some(s.data.pending.iter().any(|p| cals.contains(p.cal.as_str()) && p.moved.is_none() && (p.tried || p.told || s.data.account_cals.iter().any(|c| c.id == p.cal && c.missing_since != 0))))
     });
+    // removed or switched off meanwhile: no error, and nothing to wait for
+    if waits == Some(None) {
+        return Outcome { toasts: r.toasts, error: None, more: r.more, next: Pause::None };
+    }
     if news {
         desk.show();
     }
     let next = match &error {
         Some(_) if r.refused => Pause::Password,
         Some(_) => Pause::Failed,
-        None if waits == Some(true) || partial => Pause::Short,
+        None if waits == Some(Some(true)) || partial => Pause::Short,
         None => Pause::None,
     };
     Outcome { toasts: r.toasts, error, more: r.more, next }
@@ -623,18 +647,22 @@ pub fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str
 /// `run_account`, for data nobody thought of: a panic in it is an error of
 /// this account, and the others go on
 pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str, today: NaiveDate, at: i64) -> Outcome {
+    let Some(turn) = turn_of(desk, account) else { return Outcome::default() };
     // nothing is shared with the part that stopped: the store changes in
     // whole steps, on another thread
-    let run = std::panic::AssertUnwindSafe(|| run_account(http, desk, account, zone, today, at));
+    let run = std::panic::AssertUnwindSafe(|| run_turn(http, desk, account, turn, zone, today, at));
     std::panic::catch_unwind(run).unwrap_or_else(|_| {
         let (id, text) = (account.to_string(), tr("Something in this account could not be read"));
         let e = text.clone();
-        desk.with(move |s| {
-            if let Some(a) = s.data.accounts.iter_mut().find(|a| a.id == id) {
-                a.error = e;
-                s.save();
-            }
+        let told = desk.with(move |s| {
+            let a = same_turn(s, &id, turn)?;
+            a.error = e;
+            s.save();
+            Some(())
         });
+        if told == Some(None) {
+            return Outcome::default();
+        }
         desk.show();
         Outcome { error: Some(text), next: Pause::Failed, ..Default::default() }
     })
@@ -661,7 +689,8 @@ impl<D: Desk> Run<'_, D> {
     }
 
     fn with<R: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> R + Send + 'static) -> Result<R, End> {
-        self.desk.with(f).ok_or(End::Quiet)
+        let (id, turn) = (self.account.to_string(), self.turn);
+        self.desk.with(move |s| same_turn(s, &id, turn).is_some().then(|| f(s))).flatten().ok_or(End::Quiet)
     }
 
     /// Something failed. When it is not a reason to stop (`stops`) it is

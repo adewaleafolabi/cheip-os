@@ -65,8 +65,8 @@ struct Turns {
     now: BTreeSet<Turn>,
     /// asked for meanwhile, and whether to say what goes wrong
     again: BTreeMap<Turn, bool>,
-    /// accounts just added: not before their calendars' old files are gone
-    held: BTreeSet<String>,
+    /// just switched on: not before the calendars' old files are gone
+    held: BTreeSet<Turn>,
     /// theirs did not run, or not to the end: they are the first to come
     cut: BTreeSet<Turn>,
     /// not by themselves before this
@@ -131,7 +131,7 @@ impl Turns {
     }
     /// Syncs, or will by itself
     fn has(&self, turn: &Turn) -> bool {
-        self.now.contains(turn) || self.again.contains_key(turn) || self.held.contains(&turn.0)
+        self.now.contains(turn) || self.again.contains_key(turn) || self.held.contains(turn)
     }
     fn runs(&self, part: Part) -> bool {
         self.now.iter().any(|t| t.1 == part)
@@ -187,13 +187,19 @@ impl Turns {
             }
         }
     }
-    /// No sync of the account until it is out of `held`
-    fn hold(&mut self, account: &str) {
-        self.held.insert(account.into());
-        // after "Erase all data" the ids start again
-        self.brakes.retain(|t, _| t.0 != account);
-        self.renewed.retain(|t| t.0 != account);
-        self.cut.retain(|t| t.0 != account);
+    /// No sync of these parts of the account until `let_in`. What went wrong
+    /// before does not hold back their first one
+    fn hold(&mut self, account: &str, parts: &[Part]) {
+        for part in parts {
+            let t = (account.to_string(), *part);
+            self.brakes.remove(&t);
+            self.renewed.remove(&t);
+            self.cut.remove(&t);
+            self.held.insert(t);
+        }
+    }
+    fn let_in(&mut self, account: &str, parts: &[Part]) {
+        self.held.retain(|t| t.0 != account || !parts.contains(&t.1));
     }
     /// May it sync now?
     fn may(&self, turn: &Turn, by: By, now: u64) -> bool {
@@ -233,7 +239,7 @@ impl Turns {
     /// Those of `turns` that may sync, out of the accounts there are and what
     /// these are used for
     fn ready(&self, turns: Vec<Turn>, accounts: &[Account]) -> Vec<Turn> {
-        turns.into_iter().filter(|t| !self.held.contains(&t.0) && accounts.iter().any(|a| a.id == t.0 && is_on(a, t.1))).collect()
+        turns.into_iter().filter(|t| !self.held.contains(t) && accounts.iter().any(|a| a.id == t.0 && is_on(a, t.1))).collect()
     }
     /// The next ones, and whether to say what goes wrong
     fn next(&mut self, accounts: &[Account], now: u64) -> (Vec<Turn>, bool) {
@@ -259,6 +265,11 @@ pub fn is_on(a: &Account, part: Part) -> bool {
         Part::Calendar => a.cal,
         Part::Contacts => a.contacts,
     }
+}
+
+/// Those to sync when these parts are let in
+fn first_turns(a: &Account, parts: &[Part]) -> Vec<Turn> {
+    turns_of(a).into_iter().filter(|t| parts.contains(&t.1)).collect()
 }
 
 fn turns_of(a: &Account) -> Vec<Turn> {
@@ -322,15 +333,19 @@ pub fn new_pass(account: &str) {
     turns().new_pass(account);
 }
 
-/// No sync of this account until `release`
-pub fn hold(account: &str) {
-    turns().hold(account);
+/// No sync of these parts of the account until `release`
+pub fn hold(account: &str, parts: &[Part]) {
+    turns().hold(account, parts);
 }
 
-/// ...and its first one. Call it with the state free
-pub fn release(st: &Shared, account: &str) {
-    turns().held.remove(account);
-    sync_account(st, account, false);
+/// ...and their first one. Call it with the state free
+pub fn release(st: &Shared, account: &str, parts: &[Part]) {
+    turns().let_in(account, parts);
+    let first = match st.try_borrow() {
+        Ok(s) => s.store.data.accounts.iter().filter(|a| a.id == account).flat_map(|a| first_turns(a, parts)).collect(),
+        Err(_) => Vec::new(),
+    };
+    start(st, first, By::Itself, true);
     // it did not start (no permission, screen off): no wheel stays
     if !syncing(account) {
         if let Some(ui) = controller::ui_handle() {
@@ -1356,10 +1371,10 @@ mod tests {
     #[test]
     fn a_new_account_waits_for_its_old_files_to_go() {
         let mut t = Turns::default();
-        t.held.insert("a2".into());
+        t.hold("a2", &PARTS);
         assert_eq!(t.ready(cals(&["a1", "a2"]), &accounts(&["a1", "a2"])), cals(&["a1"]));
         assert!(t.has(&cal("a2")), "it syncs by itself, soon");
-        t.held.remove("a2");
+        t.let_in("a2", &PARTS);
         assert_eq!(t.ready(cals(&["a1", "a2"]), &accounts(&["a1", "a2"])), cals(&["a1", "a2"]));
     }
 
@@ -1758,6 +1773,27 @@ mod tests {
         assert!(t.may(&con("a1"), By::Itself, 1000) && !t.may(&cal("a1"), By::Itself, 1899));
         assert_eq!(t.let_go(vec![cal("a1"), con("a1")], By::Itself, 1000), [con("a1")]);
         assert!(t.cut.contains(&cal("a1")) && !t.cut.contains(&con("a1")));
+    }
+
+    #[test]
+    fn calendar_on_leaves_the_contacts_alone() {
+        let mut t = Turns::default();
+        for turn in [cal("a1"), con("a1")] {
+            t.ended(&turn, Pause::Failed, 0, 1000);
+            t.cut.insert(turn);
+        }
+        t.hold("a1", &[Part::Calendar]);
+        assert!(t.may(&cal("a1"), By::Itself, 1000), "its first sync does not wait for the failure of before");
+        assert!(!t.may(&con("a1"), By::Itself, 1000), "the contacts still wait");
+        assert_eq!(t.cut, BTreeSet::from([con("a1")]));
+        let all = both(&["a1"]);
+        assert_eq!(t.ready(vec![cal("a1"), con("a1")], &all), [con("a1")], "only the calendars are held");
+        assert!(t.has(&cal("a1")) && !t.has(&con("a1")));
+        t.let_in("a1", &[Part::Calendar]);
+        assert_eq!(t.ready(vec![cal("a1"), con("a1")], &all), [cal("a1"), con("a1")]);
+        assert_eq!(first_turns(&all[0], &[Part::Calendar]), [cal("a1")], "the contacts are not synced again");
+        assert_eq!(first_turns(&all[0], &PARTS), [cal("a1"), con("a1")]);
+        assert!(first_turns(&Account { cal: false, ..all[0].clone() }, &[Part::Calendar]).is_empty());
     }
 
     #[test]

@@ -3,7 +3,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: hu\n"
 
-#: shell/ui/appopts.slint:86 shell/ui/settings.slint:542
+#: shell/ui/appopts.slint:86 shell/ui/settings.slint:541
 msgid "Version "
 msgstr "Verzió "
 
@@ -19,7 +19,7 @@ msgstr "Frissítés"
 msgid "Store page"
 msgstr "Áruház adatlapja"
 
-#: shell/ui/appopts.slint:93 shell/ui/screens.slint:1656 shell/ui/settings.slint:1340
+#: shell/ui/appopts.slint:93 shell/ui/screens.slint:1656 shell/ui/settings.slint:1338
 msgid "Remove"
 msgstr "Eltávolítás"
 
@@ -35,7 +35,7 @@ msgstr "Közreműködők"
 msgid "Made with the help of {} on GitHub. Thank you!"
 msgstr "{} GitHub-közreműködésével készült. Köszönjük!"
 
-#: shell/ui/apps.slint:60 shell/ui/apps.slint:82 shell/ui/settings.slint:509
+#: shell/ui/apps.slint:60 shell/ui/apps.slint:82 shell/ui/settings.slint:508
 msgid "Accounts"
 msgstr ""
 
@@ -43,7 +43,7 @@ msgstr ""
 msgid "Sign in to a calendar account to see and change its events here."
 msgstr ""
 
-#: shell/ui/apps.slint:75 shell/ui/phone.slint:403 shell/src/ctl_settings.rs:831
+#: shell/ui/apps.slint:75 shell/ui/phone.slint:403 shell/src/ctl_settings.rs:830
 msgid "Read only"
 msgstr ""
 
@@ -346,7 +346,7 @@ msgstr "Nincs ébresztés"
 msgid "Add a city"
 msgstr "Város hozzáadása"
 
-#: shell/ui/clock.slint:448 shell/ui/setup.slint:111 shell/src/ctl_settings.rs:959
+#: shell/ui/clock.slint:448 shell/ui/setup.slint:111 shell/src/ctl_settings.rs:961
 msgid "Time zone"
 msgstr "Időzóna"
 
@@ -382,27 +382,27 @@ msgstr "Leállítás"
 msgid "Snooze"
 msgstr "Szundi"
 
-#: shell/ui/data.slint:603 shell/src/ctl_comm.rs:1448
+#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1448
 msgid "Home"
 msgstr ""
 
-#: shell/ui/data.slint:604 shell/src/ctl_comm.rs:1449
+#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1449
 msgid "Work"
 msgstr ""
 
-#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1450
+#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1450
 msgid "Other"
 msgstr ""
 
-#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1451
+#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1451
 msgid "Mobile"
 msgstr ""
 
-#: shell/ui/data.slint:1023 shell/ui/files.slint:142 apps/code/ui/app.slint:282
+#: shell/ui/data.slint:1025 shell/ui/files.slint:142 apps/code/ui/app.slint:282
 msgid "Files"
 msgstr "Fájlok"
 
-#: shell/ui/data.slint:1185 shell/ui/settings.slint:461 shell/ui/webchrome.slint:277
+#: shell/ui/data.slint:1189 shell/ui/settings.slint:460 shell/ui/webchrome.slint:277
 msgid "Settings"
 msgstr "Beállítások"
 
@@ -418,7 +418,7 @@ msgstr "Nyugalmi mód. Eszköz: tablet. Egy nagy óra, a kiválasztott alkalmaz�
 msgid "A quiet phone. One big clock, the apps you choose, calls and messages. Nothing else."
 msgstr "Nyugalmi mód. Eszköz: phone. Egy nagy óra, a kiválasztott alkalmazások, hívások és üzenetek. Semmi más."
 
-#: shell/ui/detox.slint:232 shell/ui/settings.slint:498 shell/src/ctl_settings.rs:735
+#: shell/ui/detox.slint:232 shell/ui/settings.slint:497 shell/src/ctl_settings.rs:735
 msgid "Apps"
 msgstr "Alkalmazások"
 
@@ -474,7 +474,7 @@ msgstr "A kilépéshez tartsd lenyomva"
 msgid "Tap for the night clock, hold to leave"
 msgstr "Az éjszakai órához koppints, kilépéshez tartsd lenyomva"
 
-#: shell/ui/files.slint:87 shell/ui/phone.slint:525 shell/ui/settings.slint:1319
+#: shell/ui/files.slint:87 shell/ui/phone.slint:525 shell/ui/settings.slint:1318
 msgid "Name"
 msgstr "Név"
 
@@ -582,7 +582,7 @@ msgstr ""
 msgid "No preview for this file type"
 msgstr "Ehhez a fájltípushoz nincs előnézet"
 
-#: shell/ui/files.slint:740 shell/ui/settings.slint:1005 shell/ui/store.slint:35
+#: shell/ui/files.slint:740 shell/ui/settings.slint:1004 shell/ui/store.slint:35
 msgid "Open"
 msgstr "Megnyitás"
 
@@ -690,7 +690,7 @@ msgstr "Gmail, iCloud, Libero, Yahoo, Aruba és bármely IMAP-postafiók."
 msgid "Email address"
 msgstr "E-mail-cím"
 
-#: shell/ui/mail.slint:87 shell/ui/settings.slint:388 shell/ui/settings.slint:609
+#: shell/ui/mail.slint:87 shell/ui/settings.slint:387 shell/ui/settings.slint:608
 msgid "Password"
 msgstr "Jelszó"
 
@@ -830,7 +830,7 @@ msgstr "Tevékenységnapló: tablet · folyamatban, néhány másodpercenként f
 msgid "What the phone is doing, updated every few seconds"
 msgstr "Tevékenységnapló: phone · folyamatban, néhány másodpercenként frissül"
 
-#: shell/ui/main.slint:124 shell/ui/settings.slint:538 shell/ui/splash.slint:74
+#: shell/ui/main.slint:124 shell/ui/settings.slint:537 shell/ui/splash.slint:74
 msgid "Cheip OS"
 msgstr "Cheip OS"
 
@@ -862,7 +862,7 @@ msgstr "Újraindítás"
 msgid "Powering off"
 msgstr "Kikapcsolás"
 
-#: shell/ui/main.slint:1045 shell/ui/screens.slint:2356 shell/ui/settings.slint:514
+#: shell/ui/main.slint:1045 shell/ui/screens.slint:2356 shell/ui/settings.slint:513
 msgid "Cheip OS "
 msgstr "Cheip OS "
 
@@ -882,7 +882,7 @@ msgstr "Indítsd újra az eszközt: phone a frissítés befejezéséhez. Az alka
 msgid "Later"
 msgstr "Később"
 
-#: shell/ui/main.slint:1056 shell/ui/settings.slint:970
+#: shell/ui/main.slint:1056 shell/ui/settings.slint:969
 msgid "Restart now"
 msgstr "Újraindítás most"
 
@@ -1006,7 +1006,7 @@ msgstr "Legutóbbiak"
 msgid "Contacts"
 msgstr "Névjegyek"
 
-#: shell/ui/phone.slint:159 shell/src/ctl_settings.rs:921
+#: shell/ui/phone.slint:159 shell/src/ctl_settings.rs:923
 msgid "More"
 msgstr "Továbbiak"
 
@@ -1282,7 +1282,7 @@ msgstr "TV-távirányító"
 msgid "Delete this TV"
 msgstr "TV törlése"
 
-#: shell/ui/remote.slint:266 shell/ui/settings.slint:642
+#: shell/ui/remote.slint:266 shell/ui/settings.slint:641
 msgid "Volume"
 msgstr "Hangerő"
 
@@ -1374,7 +1374,7 @@ msgstr "Memória"
 msgid "Battery"
 msgstr "Akkumulátor"
 
-#: shell/ui/screens.slint:704 shell/ui/screens.slint:1527 shell/ui/settings.slint:501
+#: shell/ui/screens.slint:704 shell/ui/screens.slint:1527 shell/ui/settings.slint:500
 msgid "Storage"
 msgstr "Tárhely"
 
@@ -1538,11 +1538,11 @@ msgstr "Hozzáadás a dokkhoz"
 msgid "Remove from dock"
 msgstr "Eltávolítás a dokkból"
 
-#: shell/ui/screens.slint:1794 shell/ui/settings.slint:991
+#: shell/ui/screens.slint:1794 shell/ui/settings.slint:990
 msgid "App info"
 msgstr "Alkalmazásadatok"
 
-#: shell/ui/screens.slint:1798 shell/ui/screens.slint:1836 shell/ui/settings.slint:1006
+#: shell/ui/screens.slint:1798 shell/ui/screens.slint:1836 shell/ui/settings.slint:1005
 msgid "Uninstall"
 msgstr "Eltávolítás"
 
@@ -1598,7 +1598,7 @@ msgstr "Minden csempe használatban van"
 msgid "No notifications"
 msgstr "Nincsenek értesítések"
 
-#: shell/ui/screens.slint:2302 shell/ui/settings.slint:499 shell/src/ctl_settings.rs:798
+#: shell/ui/screens.slint:2302 shell/ui/settings.slint:498 shell/src/ctl_settings.rs:798
 msgid "Notifications"
 msgstr "Értesítések"
 
@@ -1650,839 +1650,839 @@ msgstr " MB használatban"
 msgid "Swap "
 msgstr "Lapozóterület "
 
-#: shell/ui/settings.slint:356 shell/ui/settings.slint:967 shell/ui/settings.slint:968
+#: shell/ui/settings.slint:355 shell/ui/settings.slint:966 shell/ui/settings.slint:967
 msgid "Checking…"
 msgstr "Ellenőrzés…"
 
-#: shell/ui/settings.slint:369 shell/src/ctl_settings.rs:807
+#: shell/ui/settings.slint:368 shell/src/ctl_settings.rs:807
 msgid "Add account"
 msgstr ""
 
-#: shell/ui/settings.slint:375
+#: shell/ui/settings.slint:374
 msgid "Email or username"
 msgstr ""
 
-#: shell/ui/settings.slint:381
+#: shell/ui/settings.slint:380
 msgid "Server address"
 msgstr ""
 
-#: shell/ui/settings.slint:399 shell/src/ctl_settings.rs:847
+#: shell/ui/settings.slint:398 shell/src/ctl_settings.rs:849
 msgid "Change password"
 msgstr ""
 
-#: shell/ui/settings.slint:405
+#: shell/ui/settings.slint:404
 msgid "New password"
 msgstr ""
 
-#: shell/ui/settings.slint:442
+#: shell/ui/settings.slint:441
 msgid "Pick a setting on the left"
 msgstr "Válassz egy beállítást a bal oldalon"
 
-#: shell/ui/settings.slint:469
+#: shell/ui/settings.slint:468
 msgid "Search settings"
 msgstr "Keresés a beállításokban"
 
-#: shell/ui/settings.slint:487
+#: shell/ui/settings.slint:486
 msgid "No settings match \""
 msgstr "Nincs ilyen beállítás: \""
 
-#: shell/ui/settings.slint:495
+#: shell/ui/settings.slint:494
 msgid "Network & internet"
 msgstr "Hálózat és internet"
 
-#: shell/ui/settings.slint:495
+#: shell/ui/settings.slint:494
 msgid "No Wi-Fi hardware found"
 msgstr "Nem található Wi-Fi-hardver"
 
-#: shell/ui/settings.slint:495
+#: shell/ui/settings.slint:494
 msgid "Wi-Fi, mobile data"
 msgstr "Wi-Fi, mobiladat-kapcsolat"
 
-#: shell/ui/settings.slint:495 shell/src/ctl_settings.rs:656
+#: shell/ui/settings.slint:494 shell/src/ctl_settings.rs:656
 msgid "Wi-Fi off"
 msgstr "Wi-Fi kikapcsolva"
 
-#: shell/ui/settings.slint:496
+#: shell/ui/settings.slint:495
 msgid "Connected devices"
 msgstr "Csatlakoztatott eszközök"
 
-#: shell/ui/settings.slint:496
+#: shell/ui/settings.slint:495
 msgid "Bluetooth, USB file transfer"
 msgstr "Bluetooth, USB-fájlátvitel"
 
-#: shell/ui/settings.slint:498
+#: shell/ui/settings.slint:497
 msgid "Recent apps, all apps, Android"
 msgstr "Legutóbbi és összes alkalmazás, Android"
 
-#: shell/ui/settings.slint:499 shell/src/controller.rs:326 shell/src/ctl_settings.rs:735
+#: shell/ui/settings.slint:498 shell/src/controller.rs:326 shell/src/ctl_settings.rs:735
 msgid "Do Not Disturb"
 msgstr "Ne zavarjanak"
 
-#: shell/ui/settings.slint:500
+#: shell/ui/settings.slint:499
 msgid "Level not available"
 msgstr "A töltöttség nem érhető el"
 
-#: shell/ui/settings.slint:500
+#: shell/ui/settings.slint:499
 msgid " · Charging"
 msgstr " · Töltés"
 
-#: shell/ui/settings.slint:501
+#: shell/ui/settings.slint:500
 msgid " used of "
 msgstr " használatban, összesen: "
 
-#: shell/ui/settings.slint:503 shell/ui/settings.slint:621
+#: shell/ui/settings.slint:502 shell/ui/settings.slint:620
 msgid "Sound & vibration"
 msgstr "Hang és rezgés"
 
-#: shell/ui/settings.slint:503 shell/ui/settings.slint:626
+#: shell/ui/settings.slint:502 shell/ui/settings.slint:625
 msgid "Ring"
 msgstr "Csengés"
 
-#: shell/ui/settings.slint:503 shell/ui/settings.slint:626 shell/ui/settings.slint:646
+#: shell/ui/settings.slint:502 shell/ui/settings.slint:625 shell/ui/settings.slint:645
 msgid "Vibrate"
 msgstr "Rezgés"
 
-#: shell/ui/settings.slint:503 shell/ui/settings.slint:626 shell/ui/settings.slint:646
+#: shell/ui/settings.slint:502 shell/ui/settings.slint:625 shell/ui/settings.slint:645
 msgid "Silent"
 msgstr "Néma"
 
-#: shell/ui/settings.slint:503
+#: shell/ui/settings.slint:502
 msgid " · Volume "
 msgstr " · Hangerő "
 
-#: shell/ui/settings.slint:504 shell/ui/settings.slint:699 shell/src/ctl_settings.rs:751
+#: shell/ui/settings.slint:503 shell/ui/settings.slint:698 shell/src/ctl_settings.rs:751
 msgid "Display & touch"
 msgstr "Megjelenítés és érintés"
 
-#: shell/ui/settings.slint:504
+#: shell/ui/settings.slint:503
 msgid "Brightness, navigation, screen timeout"
 msgstr "Fényerő, navigáció, képernyő időkorlátja"
 
-#: shell/ui/settings.slint:505 shell/ui/settings.slint:1039
+#: shell/ui/settings.slint:504 shell/ui/settings.slint:1038
 msgid "Wallpaper & home"
 msgstr "Háttérkép és kezdőképernyő"
 
-#: shell/ui/settings.slint:505
+#: shell/ui/settings.slint:504
 msgid "Style, app names, widget, icons"
 msgstr "Stílus, alkalmazásnevek, modulok, ikonok"
 
-#: shell/ui/settings.slint:506 shell/src/ctl_settings.rs:780
+#: shell/ui/settings.slint:505 shell/src/ctl_settings.rs:780
 msgid "Accessibility"
 msgstr "Kisegítő lehetőségek"
 
-#: shell/ui/settings.slint:506 shell/src/ctl_settings.rs:781
+#: shell/ui/settings.slint:505 shell/src/ctl_settings.rs:781
 msgid "Remove animations"
 msgstr "Animációk eltávolítása"
 
-#: shell/ui/settings.slint:508
+#: shell/ui/settings.slint:507
 msgid "Security & lock screen"
 msgstr "Biztonság és lezárási képernyő"
 
-#: shell/ui/settings.slint:508
+#: shell/ui/settings.slint:507
 msgid "PIN, pattern, lock screen shortcuts"
 msgstr "PIN-kód, minta, lezárási képernyő parancsikonjai"
 
-#: shell/ui/settings.slint:509
+#: shell/ui/settings.slint:508
 msgid "Calendars and contacts on a server"
 msgstr ""
 
-#: shell/ui/settings.slint:510 apps/novagram/src/tg.rs:362 shell/src/controller.rs:338
+#: shell/ui/settings.slint:509 apps/novagram/src/tg.rs:362 shell/src/controller.rs:338
 msgid "Location"
 msgstr "Tartózkodási hely"
 
-#: shell/ui/settings.slint:510
+#: shell/ui/settings.slint:509
 msgid "GPS"
 msgstr "GPS"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:901 shell/ui/settings.slint:907
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:900 shell/ui/settings.slint:906
 msgid "Android apps"
 msgstr "Android-alkalmazások"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:919
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:918
 msgid "Downloading"
 msgstr "Letöltés"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:919
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:918
 msgid "Setting up"
 msgstr "Beállítás"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:919
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:918
 msgid "Starting"
 msgstr "Indítás"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:919
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:918
 msgid "Running"
 msgstr "Fut"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:919
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:918
 msgid "Suspended"
 msgstr "Felfüggesztve"
 
-#: shell/ui/settings.slint:512 shell/ui/settings.slint:919
+#: shell/ui/settings.slint:511 shell/ui/settings.slint:918
 msgid "Not set up"
 msgstr "Nincs beállítva"
 
-#: shell/ui/settings.slint:513 shell/src/calendar.rs shell/src/ctl_settings.rs:990
+#: shell/ui/settings.slint:512 shell/src/calendar.rs shell/src/ctl_settings.rs:992
 msgid "System"
 msgstr "Rendszer"
 
-#: shell/ui/settings.slint:513
+#: shell/ui/settings.slint:512
 msgid "Languages, time, reset"
 msgstr "Nyelvek, idő, visszaállítás"
 
-#: shell/ui/settings.slint:514 shell/ui/settings.slint:954 shell/src/ctl_settings.rs:864
+#: shell/ui/settings.slint:513 shell/ui/settings.slint:953 shell/src/ctl_settings.rs:866
 msgid "System update"
 msgstr "Rendszerfrissítés"
 
-#: shell/ui/settings.slint:514
+#: shell/ui/settings.slint:513
 msgid "Update available: "
 msgstr "Frissítés érhető el: "
 
-#: shell/ui/settings.slint:515
+#: shell/ui/settings.slint:514
 msgid "About tablet"
 msgstr ""
 
-#: shell/ui/settings.slint:515 shell/src/ctl_settings.rs:980 shell/src/system.rs:1723
+#: shell/ui/settings.slint:514 shell/src/ctl_settings.rs:982 shell/src/system.rs:1723
 msgid "About phone"
 msgstr "A telefonról"
 
-#: shell/ui/settings.slint:517
+#: shell/ui/settings.slint:516
 msgid "Try it (demo only)"
 msgstr "Kipróbálás (csak demó)"
 
-#: shell/ui/settings.slint:518
+#: shell/ui/settings.slint:517
 msgid "Simulate incoming call"
 msgstr "Bejövő hívás szimulálása"
 
-#: shell/ui/settings.slint:518
+#: shell/ui/settings.slint:517
 msgid "Rings in 2 seconds"
 msgstr "2 másodperc múlva csörög"
 
-#: shell/ui/settings.slint:519
+#: shell/ui/settings.slint:518
 msgid "Simulate new message"
 msgstr "Új üzenet szimulálása"
 
-#: shell/ui/settings.slint:519
+#: shell/ui/settings.slint:518
 msgid "Arrives in 2 seconds"
 msgstr "2 másodperc múlva érkezik"
 
-#: shell/ui/settings.slint:520
+#: shell/ui/settings.slint:519
 msgid "Show volume panel"
 msgstr "Hangerőpanel megjelenítése"
 
-#: shell/ui/settings.slint:520
+#: shell/ui/settings.slint:519
 msgid "Like pressing a volume key"
 msgstr "Mint a hangerőgomb megnyomásakor"
 
-#: shell/ui/settings.slint:562 shell/src/controller.rs:324 shell/src/ctl_settings.rs:656
+#: shell/ui/settings.slint:561 shell/src/controller.rs:324 shell/src/ctl_settings.rs:656
 msgid "Internet"
 msgstr "Internet"
 
-#: shell/ui/settings.slint:566
+#: shell/ui/settings.slint:565
 msgid "Use Wi-Fi"
 msgstr "Wi-Fi használata"
 
-#: shell/ui/settings.slint:574
+#: shell/ui/settings.slint:573
 msgid "Wi-Fi is off"
 msgstr "Wi-Fi ki van kapcsolva"
 
-#: shell/ui/settings.slint:574
+#: shell/ui/settings.slint:573
 msgid "Looking for networks"
 msgstr "Hálózat keresés"
 
-#: shell/ui/settings.slint:575
+#: shell/ui/settings.slint:574
 msgid "Available networks"
 msgstr "Elérhető hálózatok"
 
-#: shell/ui/settings.slint:596
+#: shell/ui/settings.slint:595
 msgid "Connected"
 msgstr "Csatlakozva"
 
-#: shell/ui/settings.slint:612
+#: shell/ui/settings.slint:611
 msgid "Connect"
 msgstr "Csatlakozás"
 
-#: shell/ui/settings.slint:645
+#: shell/ui/settings.slint:644
 msgid "Ring and notifications"
 msgstr "Csengés és értesítések"
 
-#: shell/ui/settings.slint:651
+#: shell/ui/settings.slint:650
 msgid "Music, videos and apps"
 msgstr "Zene, videók és alkalmazások"
 
-#: shell/ui/settings.slint:657
+#: shell/ui/settings.slint:656
 msgid "Alarms and timers"
 msgstr "Ébresztések és időzítők"
 
-#: shell/ui/settings.slint:661
+#: shell/ui/settings.slint:660
 msgid "Alarm sound"
 msgstr "Ébresztőhang"
 
-#: shell/ui/settings.slint:662
+#: shell/ui/settings.slint:661
 msgid "Sunrise"
 msgstr "Napkelte"
 
-#: shell/ui/settings.slint:662
+#: shell/ui/settings.slint:661
 msgid "Bells"
 msgstr "Harangok"
 
-#: shell/ui/settings.slint:662
+#: shell/ui/settings.slint:661
 msgid "Wake up"
 msgstr "Ébresztő"
 
-#: shell/ui/settings.slint:667
+#: shell/ui/settings.slint:666
 msgid "Phone ringtone"
 msgstr "Csengőhang"
 
-#: shell/ui/settings.slint:668
+#: shell/ui/settings.slint:667
 msgid "Lakeside"
 msgstr "Lakeside"
 
-#: shell/ui/settings.slint:668
+#: shell/ui/settings.slint:667
 msgid "Overtake"
 msgstr "Overtake"
 
-#: shell/ui/settings.slint:668
+#: shell/ui/settings.slint:667
 msgid "Lumen"
 msgstr "Lumen"
 
-#: shell/ui/settings.slint:673
+#: shell/ui/settings.slint:672
 msgid "Notification sound"
 msgstr "Értesítési hang"
 
-#: shell/ui/settings.slint:674
+#: shell/ui/settings.slint:673
 msgid "Pop"
 msgstr "Pop"
 
-#: shell/ui/settings.slint:674
+#: shell/ui/settings.slint:673
 msgid "Chime"
 msgstr "Csengő"
 
-#: shell/ui/settings.slint:674
+#: shell/ui/settings.slint:673
 msgid "Drop"
 msgstr "Csepp"
 
-#: shell/ui/settings.slint:680
+#: shell/ui/settings.slint:679
 msgid "Vibrate when ringing"
 msgstr "Rezgés csengéskor"
 
-#: shell/ui/settings.slint:680
+#: shell/ui/settings.slint:679
 msgid "Also vibrate for calls"
 msgstr "Rezgés híváskor is"
 
-#: shell/ui/settings.slint:681
+#: shell/ui/settings.slint:680
 msgid "Charging sound"
 msgstr "Töltési hang"
 
-#: shell/ui/settings.slint:681
+#: shell/ui/settings.slint:680
 msgid "When you plug in the charger"
 msgstr "A töltő csatlakoztatásakor"
 
-#: shell/ui/settings.slint:682
+#: shell/ui/settings.slint:681
 msgid "Low battery alert"
 msgstr "Alacsony töltöttség jelzése"
 
-#: shell/ui/settings.slint:682
+#: shell/ui/settings.slint:681
 msgid "A sound with the low battery warning"
 msgstr "Hangjelzés alacsony töltöttségnél"
 
-#: shell/ui/settings.slint:683
+#: shell/ui/settings.slint:682
 msgid "Screen lock sound"
 msgstr "Képernyőzár hangja"
 
-#: shell/ui/settings.slint:683
+#: shell/ui/settings.slint:682
 msgid "Power key on and off"
 msgstr "A bekapcsológomb használatakor"
 
-#: shell/ui/settings.slint:684
+#: shell/ui/settings.slint:683
 msgid "Touch vibration"
 msgstr "Rezgés érintéskor"
 
-#: shell/ui/settings.slint:684
+#: shell/ui/settings.slint:683
 msgid "A light buzz on buttons and switches"
 msgstr "Enyhe rezgés a gomboknál és kapcsolóknál"
 
-#: shell/ui/settings.slint:690 shell/src/ctl_settings.rs:862
+#: shell/ui/settings.slint:689 shell/src/ctl_settings.rs:864
 msgid "Keyboard"
 msgstr "Billentyűzet"
 
-#: shell/ui/settings.slint:691
+#: shell/ui/settings.slint:690
 msgid "Typing"
 msgstr "Gépelés"
 
-#: shell/ui/settings.slint:692
+#: shell/ui/settings.slint:691
 msgid "Vibrate on keypress"
 msgstr "Rezgés billentyűleütéskor"
 
-#: shell/ui/settings.slint:692
+#: shell/ui/settings.slint:691
 msgid "A light tick on every key"
 msgstr "Enyhe rezgés minden leütésnél"
 
-#: shell/ui/settings.slint:693
+#: shell/ui/settings.slint:692
 msgid "Popup on keypress"
 msgstr "Felugró karakter billentyűleütéskor"
 
-#: shell/ui/settings.slint:693
+#: shell/ui/settings.slint:692
 msgid "Show the letter above your finger"
 msgstr "Betű megjelenítése az ujjad felett"
 
-#: shell/ui/settings.slint:700 shell/src/ctl_settings.rs:752
+#: shell/ui/settings.slint:699 shell/src/ctl_settings.rs:752
 msgid "Brightness"
 msgstr "Fényerő"
 
-#: shell/ui/settings.slint:705 shell/src/controller.rs:333 shell/src/ctl_settings.rs:753
+#: shell/ui/settings.slint:704 shell/src/controller.rs:333 shell/src/ctl_settings.rs:753
 msgid "Adaptive brightness"
 msgstr "Alkalmazkodó fényerő"
 
-#: shell/ui/settings.slint:705 shell/src/ctl_settings.rs:753
+#: shell/ui/settings.slint:704 shell/src/ctl_settings.rs:753
 msgid "Follows the light around you"
 msgstr "Alkalmazkodik a környezeti fényhez"
 
-#: shell/ui/settings.slint:705 shell/src/ctl_settings.rs:753
+#: shell/ui/settings.slint:704 shell/src/ctl_settings.rs:753
 msgid "Bright by day, dim at night"
 msgstr "Nappal világos, éjszaka halvány"
 
-#: shell/ui/settings.slint:706
+#: shell/ui/settings.slint:705
 msgid "Rotation"
 msgstr "Forgatás"
 
-#: shell/ui/settings.slint:708 shell/src/ctl_settings.rs:754 shell/src/ctl_settings.rs:754
+#: shell/ui/settings.slint:707 shell/src/ctl_settings.rs:754 shell/src/ctl_settings.rs:754
 msgid "Auto-rotate screen"
 msgstr "Automatikus képernyőforgatás"
 
-#: shell/ui/settings.slint:710
+#: shell/ui/settings.slint:709
 msgid "Apps turn with the tablet, the home stays upright"
 msgstr "Forgatás az eszközzel együtt. Eszköz: tablet; a kezdőképernyő álló marad"
 
-#: shell/ui/settings.slint:710 shell/src/ctl_settings.rs:754 shell/src/ctl_settings.rs:754
+#: shell/ui/settings.slint:709 shell/src/ctl_settings.rs:754 shell/src/ctl_settings.rs:754
 msgid "Apps turn with the phone, the home stays upright"
 msgstr "Az alkalmazások együtt fordulnak a telefonnal, a kezdőképernyő álló marad"
 
-#: shell/ui/settings.slint:710 shell/src/ctl_settings.rs:754
+#: shell/ui/settings.slint:709 shell/src/ctl_settings.rs:754
 msgid "Needs a sensor driver"
 msgstr "Érzékelő-illesztőprogram szükséges"
 
-#: shell/ui/settings.slint:713 shell/ui/settings.slint:714 shell/src/controller.rs:331
+#: shell/ui/settings.slint:712 shell/ui/settings.slint:713 shell/src/controller.rs:331
 msgid "Night Light"
 msgstr "Éjszakai fény"
 
-#: shell/ui/settings.slint:714
+#: shell/ui/settings.slint:713
 msgid "Tints the screen amber, easier on the eyes"
 msgstr "Melegebb színárnyalat a szem kíméléséhez"
 
-#: shell/ui/settings.slint:715
+#: shell/ui/settings.slint:714
 msgid "Night Light settings"
 msgstr "Éjszakai fény beállításai"
 
-#: shell/ui/settings.slint:715
+#: shell/ui/settings.slint:714
 msgid "Intensity and schedule"
 msgstr "Intenzitás és ütemezés"
 
-#: shell/ui/settings.slint:716 shell/src/ctl_settings.rs:756 shell/src/ctl_settings.rs:938
+#: shell/ui/settings.slint:715 shell/src/ctl_settings.rs:756 shell/src/ctl_settings.rs:940
 msgid "System navigation"
 msgstr "Rendszernavigáció"
 
-#: shell/ui/settings.slint:717 shell/src/ctl_settings.rs:939
+#: shell/ui/settings.slint:716 shell/src/ctl_settings.rs:941
 msgid "3-button navigation"
 msgstr "Háromgombos navigáció"
 
-#: shell/ui/settings.slint:718 shell/src/ctl_settings.rs:940
+#: shell/ui/settings.slint:717 shell/src/ctl_settings.rs:942
 msgid "Gesture navigation"
 msgstr "Gesztusvezérlés"
 
-#: shell/ui/settings.slint:720 shell/src/ctl_settings.rs:944
+#: shell/ui/settings.slint:719 shell/src/ctl_settings.rs:946
 msgid "Hardware keys"
 msgstr ""
 
-#: shell/ui/settings.slint:721 shell/src/ctl_settings.rs:757 shell/src/ctl_settings.rs:861
+#: shell/ui/settings.slint:720 shell/src/ctl_settings.rs:757 shell/src/ctl_settings.rs:863
 msgid "Gestures"
 msgstr "Gesztusok"
 
-#: shell/ui/settings.slint:721 shell/src/ctl_settings.rs:757
+#: shell/ui/settings.slint:720 shell/src/ctl_settings.rs:757
 msgid "What pressing power twice opens"
 msgstr "Mit nyisson meg a bekapcsológomb kétszeri megnyomása"
 
-#: shell/ui/settings.slint:722
+#: shell/ui/settings.slint:721
 msgid "Display size"
 msgstr "Megjelenítési méret"
 
-#: shell/ui/settings.slint:724 shell/ui/settings.slint:1168 shell/src/ctl_settings.rs:760
+#: shell/ui/settings.slint:723 shell/ui/settings.slint:1167 shell/src/ctl_settings.rs:760
 msgid "Small"
 msgstr "Kicsi"
 
-#: shell/ui/settings.slint:724 shell/src/ctl_settings.rs:760
+#: shell/ui/settings.slint:723 shell/src/ctl_settings.rs:760
 msgid "Default"
 msgstr "Alapértelmezett"
 
-#: shell/ui/settings.slint:724 shell/ui/settings.slint:1168 shell/src/ctl_settings.rs:760
+#: shell/ui/settings.slint:723 shell/ui/settings.slint:1167 shell/src/ctl_settings.rs:760
 msgid "Large"
 msgstr "Nagy"
 
-#: shell/ui/settings.slint:729 shell/src/ctl_settings.rs:763
+#: shell/ui/settings.slint:728 shell/src/ctl_settings.rs:763
 msgid "Screen timeout"
 msgstr "Képernyő időkorlátja"
 
-#: shell/ui/settings.slint:730
+#: shell/ui/settings.slint:729
 msgid "15 seconds"
 msgstr "15 másodperc"
 
-#: shell/ui/settings.slint:730
+#: shell/ui/settings.slint:729
 msgid "30 seconds"
 msgstr "30 másodperc"
 
-#: shell/ui/settings.slint:730
+#: shell/ui/settings.slint:729
 msgid "1 minute"
 msgstr "1 perc"
 
-#: shell/ui/settings.slint:730
+#: shell/ui/settings.slint:729
 msgid "2 minutes"
 msgstr "2 perc"
 
-#: shell/ui/settings.slint:730
+#: shell/ui/settings.slint:729
 msgid "5 minutes"
 msgstr "5 perc"
 
-#: shell/ui/settings.slint:730 shell/ui/settings.slint:811
+#: shell/ui/settings.slint:729 shell/ui/settings.slint:810
 msgid "Never"
 msgstr "Soha"
 
-#: shell/ui/settings.slint:735 shell/src/ctl_settings.rs:764
+#: shell/ui/settings.slint:734 shell/src/ctl_settings.rs:764
 msgid "Frame rate"
 msgstr "Képfrissítési gyakoriság"
 
-#: shell/ui/settings.slint:762 shell/src/ctl_settings.rs:879
+#: shell/ui/settings.slint:761 shell/src/ctl_settings.rs:881
 msgid "Battery Saver on"
 msgstr "Akkumulátorkímélő mód bekapcsolva"
 
-#: shell/ui/settings.slint:762
+#: shell/ui/settings.slint:761
 msgid "On battery"
 msgstr "Akkumulátorról működik"
 
-#: shell/ui/settings.slint:774
+#: shell/ui/settings.slint:773
 msgid "Since last charge"
 msgstr "Az utolsó töltés óta"
 
-#: shell/ui/settings.slint:783
+#: shell/ui/settings.slint:782
 msgid "Use the tablet on battery for a while to see the apps here"
 msgstr "Használd ezt az eszközt: tablet egy ideig akkumulátorról, hogy itt megjelenjenek az alkalmazások"
 
-#: shell/ui/settings.slint:783
+#: shell/ui/settings.slint:782
 msgid "Use the phone on battery for a while to see the apps here"
 msgstr "Használd ezt az eszközt: phone egy ideig akkumulátorról, hogy itt megjelenjenek az alkalmazások"
 
-#: shell/ui/settings.slint:800 shell/ui/settings.slint:802 shell/src/controller.rs:330
+#: shell/ui/settings.slint:799 shell/ui/settings.slint:801 shell/src/controller.rs:330
 msgid "Battery Saver"
 msgstr "Akkumulátorkímélő mód"
 
-#: shell/ui/settings.slint:803
+#: shell/ui/settings.slint:802
 msgid "slower graphics"
 msgstr "lassabb grafika"
 
-#: shell/ui/settings.slint:808
+#: shell/ui/settings.slint:807
 msgid "Turn on automatically"
 msgstr "Automatikus bekapcsolás"
 
-#: shell/ui/settings.slint:811
+#: shell/ui/settings.slint:810
 msgid "At "
 msgstr "Bekapcsolás: "
 
-#: shell/ui/settings.slint:811
+#: shell/ui/settings.slint:810
 msgid "%, off again on the charger"
 msgstr "%-nál, töltéskor kikapcsol"
 
-#: shell/ui/settings.slint:820
+#: shell/ui/settings.slint:819
 msgid "Alerts"
 msgstr "Figyelmeztetések"
 
-#: shell/ui/settings.slint:823
+#: shell/ui/settings.slint:822
 msgid "Low battery warning"
 msgstr "Figyelmeztetés alacsony töltöttségnél"
 
-#: shell/ui/settings.slint:826
+#: shell/ui/settings.slint:825
 msgid "A notification at "
 msgstr "Értesítés ennél a töltöttségnél: "
 
-#: shell/ui/settings.slint:835
+#: shell/ui/settings.slint:834
 msgid "Standby"
 msgstr "Készenlét"
 
-#: shell/ui/settings.slint:837
+#: shell/ui/settings.slint:836
 msgid "Close apps in standby"
 msgstr "Alkalmazások bezárása készenlétben"
 
-#: shell/ui/settings.slint:838
+#: shell/ui/settings.slint:837
 msgid "A minute after the screen goes off"
 msgstr "Egy perccel a képernyő kikapcsolása után"
 
-#: shell/ui/settings.slint:843
+#: shell/ui/settings.slint:842
 msgid "Keep running"
 msgstr "Futtatás a háttérben"
 
-#: shell/ui/settings.slint:851
+#: shell/ui/settings.slint:850
 msgid "Battery health"
 msgstr "Akkumulátor állapota"
 
-#: shell/ui/settings.slint:852
+#: shell/ui/settings.slint:851
 msgid "Health"
 msgstr "Állapot"
 
-#: shell/ui/settings.slint:853
+#: shell/ui/settings.slint:852
 msgid "Charge cycles"
 msgstr "Töltési ciklusok"
 
-#: shell/ui/settings.slint:869
+#: shell/ui/settings.slint:868
 msgid "used of "
 msgstr "használatban, összesen: "
 
-#: shell/ui/settings.slint:886
+#: shell/ui/settings.slint:885
 msgid "What uses the space"
 msgstr "Tárhelyhasználat"
 
-#: shell/ui/settings.slint:892
+#: shell/ui/settings.slint:891
 msgid "Measuring apps and files"
 msgstr "Alkalmazások és fájlok méretének kiszámítása"
 
-#: shell/ui/settings.slint:900
+#: shell/ui/settings.slint:899
 msgid "Memory (RAM)"
 msgstr "Memória (RAM)"
 
-#: shell/ui/settings.slint:900
+#: shell/ui/settings.slint:899
 msgid "{} of {} MB in use"
 msgstr "{} / {} MB használatban"
 
-#: shell/ui/settings.slint:919
+#: shell/ui/settings.slint:918
 msgid "Suspending"
 msgstr "Felfüggesztés"
 
-#: shell/ui/settings.slint:919
+#: shell/ui/settings.slint:918
 msgid "Set up failed"
 msgstr "Sikertelen beállítás"
 
-#: shell/ui/settings.slint:936
+#: shell/ui/settings.slint:935
 msgid "Please wait…"
 msgstr "Kérjük, várj…"
 
-#: shell/ui/settings.slint:936
+#: shell/ui/settings.slint:935
 msgid "Set up"
 msgstr "Beállítás"
 
-#: shell/ui/settings.slint:936
+#: shell/ui/settings.slint:935
 msgid "Suspend"
 msgstr "Felfüggesztés"
 
-#: shell/ui/settings.slint:936 apps/maps/ui/app.slint:444
+#: shell/ui/settings.slint:935 apps/maps/ui/app.slint:444
 msgid "Start"
 msgstr "Indítás"
 
-#: shell/ui/settings.slint:944
+#: shell/ui/settings.slint:943
 msgid "Ready at start"
 msgstr "Indításkor készen áll"
 
-#: shell/ui/settings.slint:945
+#: shell/ui/settings.slint:944
 msgid "Android starts by itself after the tablet turns on, then sleeps. The first Android app opens in seconds instead of about a minute, but Android keeps memory busy"
 msgstr "Eszköz: tablet Bekapcsol, majd alvó állapotba lép. Az első Android-alkalmazás körülbelül egy perc helyett másodpercek alatt nyílik meg, de az Android lefoglalja a memóriát"
 
-#: shell/ui/settings.slint:945
+#: shell/ui/settings.slint:944
 msgid "Android starts by itself after the phone turns on, then sleeps. The first Android app opens in seconds instead of about a minute, but Android keeps memory busy"
 msgstr "Eszköz: phone Bekapcsol, majd alvó állapotba lép. Az első Android-alkalmazás körülbelül egy perc helyett másodpercek alatt nyílik meg, de az Android lefoglalja a memóriát"
 
-#: shell/ui/settings.slint:970
+#: shell/ui/settings.slint:969
 msgid "Download and install"
 msgstr "Letöltés és telepítés"
 
-#: shell/ui/settings.slint:970
+#: shell/ui/settings.slint:969
 msgid "Check for update"
 msgstr "Frissítések keresése"
 
-#: shell/ui/settings.slint:1008
+#: shell/ui/settings.slint:1007
 msgid "Managed by Android"
 msgstr "Az Android kezeli"
 
-#: shell/ui/settings.slint:1008
+#: shell/ui/settings.slint:1007
 msgid "Installed from the Linux repositories"
 msgstr "A Linux tárolókból telepítve"
 
-#: shell/ui/settings.slint:1008
+#: shell/ui/settings.slint:1007
 msgid "Part of Cheip OS"
 msgstr "A Cheip OS része"
 
-#: shell/ui/settings.slint:1009
+#: shell/ui/settings.slint:1008
 msgid "Version"
 msgstr "Verzió"
 
-#: shell/ui/settings.slint:1009
+#: shell/ui/settings.slint:1008
 msgid "From Android"
 msgstr "Androidból"
 
-#: shell/ui/settings.slint:1009
+#: shell/ui/settings.slint:1008
 msgid "Updated with the system"
 msgstr "A rendszerrel együtt frissül"
 
-#: shell/ui/settings.slint:1012 shell/ui/store.slint:138
+#: shell/ui/settings.slint:1011 shell/ui/store.slint:138
 msgid "Permissions"
 msgstr "Engedélyek"
 
-#: shell/ui/settings.slint:1161
+#: shell/ui/settings.slint:1160
 msgid "Home screen"
 msgstr "Kezdőképernyő"
 
-#: shell/ui/settings.slint:1162
+#: shell/ui/settings.slint:1161
 msgid "App names"
 msgstr "Alkalmazásnevek"
 
-#: shell/ui/settings.slint:1162
+#: shell/ui/settings.slint:1161
 msgid "Show the name under each app"
 msgstr "Név megjelenítése az alkalmazások alatt"
 
-#: shell/ui/settings.slint:1163
+#: shell/ui/settings.slint:1162
 msgid "Home widgets"
 msgstr "Kezdőképernyő moduljai"
 
-#: shell/ui/settings.slint:1163
+#: shell/ui/settings.slint:1162
 msgid "Hold an empty spot on the home to add or move them"
 msgstr "Hozzáadáshoz vagy áthelyezéshez tarts lenyomva egy üres területet"
 
-#: shell/ui/settings.slint:1166 shell/ui/settings.slint:1167 shell/src/ctl_settings.rs:765
+#: shell/ui/settings.slint:1165 shell/ui/settings.slint:1166 shell/src/ctl_settings.rs:765
 msgid "Home grid"
 msgstr "Kezdőképernyő rácsa"
 
-#: shell/ui/settings.slint:1166
+#: shell/ui/settings.slint:1165
 msgid " (columns x rows)"
 msgstr " (oszlop x sor)"
 
-#: shell/ui/settings.slint:1166 shell/ui/settings.slint:1167
+#: shell/ui/settings.slint:1165 shell/ui/settings.slint:1166
 msgid " columns"
 msgstr " oszlop"
 
-#: shell/ui/settings.slint:1167 shell/src/calendar.rs
+#: shell/ui/settings.slint:1166 shell/src/calendar.rs
 msgid "As many columns as fit"
 msgstr "Ahány oszlop elfér"
 
-#: shell/ui/settings.slint:1167
+#: shell/ui/settings.slint:1166
 msgid ", next to the big clock"
 msgstr ", a nagy óra mellett"
 
-#: shell/ui/settings.slint:1168 shell/src/ctl_settings.rs:766
+#: shell/ui/settings.slint:1167 shell/src/ctl_settings.rs:766
 msgid "Icon size"
 msgstr "Ikonméret"
 
-#: shell/ui/settings.slint:1168
+#: shell/ui/settings.slint:1167
 msgid "Normal"
 msgstr "Normál"
 
-#: shell/ui/settings.slint:1169
+#: shell/ui/settings.slint:1168
 msgid "Wallpaper"
 msgstr "Háttérkép"
 
-#: shell/ui/settings.slint:1182
+#: shell/ui/settings.slint:1181
 msgid "Color palette"
 msgstr "Színpaletta"
 
-#: shell/ui/settings.slint:1203
+#: shell/ui/settings.slint:1202
 msgid "Color style"
 msgstr "Színstílus"
 
-#: shell/ui/settings.slint:1204
+#: shell/ui/settings.slint:1203
 msgid "Tonal"
 msgstr "Tónusos"
 
-#: shell/ui/settings.slint:1204
+#: shell/ui/settings.slint:1203
 msgid "Vibrant"
 msgstr "Élénk"
 
-#: shell/ui/settings.slint:1204
+#: shell/ui/settings.slint:1203
 msgid "Expressive"
 msgstr "Kifejező"
 
-#: shell/ui/settings.slint:1204
+#: shell/ui/settings.slint:1203
 msgid "Neutral"
 msgstr "Semleges"
 
-#: shell/ui/settings.slint:1204
+#: shell/ui/settings.slint:1203
 msgid "Mono"
 msgstr "Mono"
 
-#: shell/ui/settings.slint:1209
+#: shell/ui/settings.slint:1208
 msgid "AMOLED black"
 msgstr "AMOLED-fekete"
 
-#: shell/ui/settings.slint:1209
+#: shell/ui/settings.slint:1208
 msgid "Black everywhere, wallpaper included, with Lumia colours"
 msgstr "Fekete felület és háttérkép, Lumia-színekkel"
 
-#: shell/ui/settings.slint:1213
+#: shell/ui/settings.slint:1212
 msgid "Theme"
 msgstr "Téma"
 
-#: shell/ui/settings.slint:1214
+#: shell/ui/settings.slint:1213
 msgid "Dark"
 msgstr "Sötét"
 
-#: shell/ui/settings.slint:1214
+#: shell/ui/settings.slint:1213
 msgid "Light"
 msgstr "Világos"
 
-#: shell/ui/settings.slint:1214
+#: shell/ui/settings.slint:1213
 msgid "Auto"
 msgstr "Auto"
 
-#: shell/ui/settings.slint:1215
+#: shell/ui/settings.slint:1214
 msgid "Icon shape"
 msgstr "Ikon alakja"
 
-#: shell/ui/settings.slint:1231
+#: shell/ui/settings.slint:1230
 msgid "Icon pack"
 msgstr "Ikoncsomag"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Themed"
 msgstr "Témához illő"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Icons follow your wallpaper colors"
 msgstr "Az ikonok a háttérkép színeit követik"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Colorful"
 msgstr "Színes"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Each app with its own color"
 msgstr "Minden alkalmazás a saját színével"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Monochrome"
 msgstr "Egyszínű"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Neutral icons, no color"
 msgstr "Semleges ikonok, szín nélkül"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Outline"
 msgstr "Körvonalas"
 
-#: shell/ui/settings.slint:1232
+#: shell/ui/settings.slint:1231
 msgid "Thin outline, transparent"
 msgstr "Vékony körvonal, átlátszó"
 
-#: shell/ui/settings.slint:1269
+#: shell/ui/settings.slint:1268
 msgid "Keep running in standby"
 msgstr "Futtatás készenléti módban"
 
-#: shell/ui/settings.slint:1270
+#: shell/ui/settings.slint:1269
 msgid "The others close a minute after the screen goes off"
 msgstr "A többi alkalmazás bezárul egy perccel a képernyő kikapcsolása után"
 
-#: shell/ui/settings.slint:1283
+#: shell/ui/settings.slint:1282
 msgid "  ·  always"
 msgstr "  · mindig"
 
-#: shell/ui/settings.slint:1341
+#: shell/ui/settings.slint:1339
 msgid "Turn off"
 msgstr ""
 
-#: shell/ui/settings.slint:1382
+#: shell/ui/settings.slint:1380
 msgid "Changing language…"
 msgstr "Nyelv módosítása…"
 
@@ -3438,7 +3438,7 @@ msgstr ""
 msgid "Setting up Android…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/ctl_settings.rs:984
+#: shell/src/calendar.rs shell/src/ctl_settings.rs:986
 msgid "Not reported"
 msgstr "Nincs adat"
 
@@ -4042,11 +4042,159 @@ msgstr "A mikrofon nem rögzített hangot"
 msgid "Hold the microphone to record, let go to send"
 msgstr "A felvételhez tartsd lenyomva a mikrofont, a küldéshez engedd el"
 
+#: shell/src/account_words.rs:117
+msgid "1 new event was not sent yet. It is kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:117
+msgid "%1 new events were not sent yet. They are kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:118
+msgid "1 new event may be on the server too. It is kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:118
+msgid "%1 new events may be on the server too. They are kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:121
+msgid "1 new contact was not sent yet. It is kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:121
+msgid "%1 new contacts were not sent yet. They are kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:122
+msgid "1 new contact may be on the server too. It is kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:122
+msgid "%1 new contacts may be on the server too. They are kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:125
+msgid "1 event was not moved yet. It goes back to where it was."
+msgstr ""
+
+#: shell/src/account_words.rs:125
+msgid "%1 events were not moved yet. They go back to where they were."
+msgstr ""
+
+#: shell/src/account_words.rs:126
+msgid "1 event may have been moved on the server too. It goes back to where it was."
+msgstr ""
+
+#: shell/src/account_words.rs:126
+msgid "%1 events may have been moved on the server too. They go back to where they were."
+msgstr ""
+
+#: shell/src/account_words.rs:137
+msgid "1 change to a contact was not sent yet. It will be lost."
+msgstr ""
+
+#: shell/src/account_words.rs:138
+msgid "%1 changes to contacts were not sent yet. They will be lost."
+msgstr ""
+
+#: shell/src/account_words.rs:139
+msgid "1 change to an event was not sent yet. It will be lost."
+msgstr ""
+
+#: shell/src/account_words.rs:140
+msgid "%1 changes to events were not sent yet. They will be lost."
+msgstr ""
+
+#: shell/src/account_words.rs:141
+msgid "1 change made on this phone was not sent yet. It will be lost."
+msgstr ""
+
+#: shell/src/account_words.rs:142
+msgid "%1 changes made on this phone were not sent yet. They will be lost."
+msgstr ""
+
+#: shell/src/account_words.rs:149
+msgid "Its events and contacts leave this phone"
+msgstr ""
+
+#: shell/src/account_words.rs:150
+msgid "Its events leave this phone"
+msgstr ""
+
+#: shell/src/account_words.rs:151
+msgid "Its contacts leave this phone"
+msgstr ""
+
+#: shell/src/account_words.rs:158
+msgid "Its events and contacts leave this phone. Nothing is deleted on the server."
+msgstr ""
+
+#: shell/src/account_words.rs:159
+msgid "Its events leave this phone. Nothing is deleted on the server."
+msgstr ""
+
+#: shell/src/account_words.rs:160
+msgid "Its contacts leave this phone. Nothing is deleted on the server."
+msgstr ""
+
+#: shell/src/account_words.rs:161
+msgid "Nothing is deleted on the server."
+msgstr ""
+
+#: shell/src/account_words.rs:171
+msgid "Remove %1?"
+msgstr ""
+
+#: shell/src/account_words.rs:179
+msgid "Turn off Calendar?"
+msgstr ""
+
+#: shell/src/account_words.rs:180
+msgid "Turn off Contacts?"
+msgstr ""
+
+#: shell/src/account_words.rs:190
+msgid "%1 may be on the server too. They are kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:190
+msgid "%1 were not on the server yet. They are kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:195
+msgid "%1 and %2 more"
+msgstr ""
+
+#: shell/src/account_words.rs:202
+msgid "“%1” may be on the server too. It is kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:204
+msgid "“%1” was not on the server yet. It is kept on this phone."
+msgstr ""
+
+#: shell/src/account_words.rs:214
+msgid "%1 events are back where they were. Some may be on the server too."
+msgstr ""
+
+#: shell/src/account_words.rs:216
+msgid "%1 events were not on the server yet. They are back where they were."
+msgstr ""
+
+#: shell/src/account_words.rs:222
+msgid "“%1” was not moved yet. It is back in %2."
+msgstr ""
+
+#: shell/src/account_words.rs:223
+msgid "“%1” may have been moved on the server too. It is back in %2."
+msgstr ""
+
 #: shell/src/calsync.rs:72
 msgid "Wrong username or password"
 msgstr ""
 
-#: shell/src/calsync.rs:73 shell/src/ctl_accounts.rs:203
+#: shell/src/calsync.rs:73 shell/src/ctl_accounts.rs:216
 msgid "This server needs https://"
 msgstr ""
 
@@ -4062,7 +4210,7 @@ msgstr ""
 msgid "No network"
 msgstr ""
 
-#: shell/src/calsync.rs:78 shell/src/calsync.rs:673 shell/src/contactsync.rs:292
+#: shell/src/calsync.rs:78 shell/src/calsync.rs:702 shell/src/contactsync.rs:292
 msgid "The server did not answer"
 msgstr ""
 
@@ -4082,7 +4230,7 @@ msgstr ""
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr ""
 
-#: shell/src/calsync.rs:422 shell/src/contactsync.rs:221 shell/src/ctl_caldav.rs:1195
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:221 shell/src/ctl_caldav.rs:1210
 msgid "“%1” was deleted on the server."
 msgstr ""
 
@@ -4090,23 +4238,23 @@ msgstr ""
 msgid "The server does not delete “%1” yet. It is tried again."
 msgstr ""
 
-#: shell/src/calsync.rs:630 shell/src/contactsync.rs:115
+#: shell/src/calsync.rs:655 shell/src/contactsync.rs:115
 msgid "Something in this account could not be read"
 msgstr ""
 
-#: shell/src/calsync.rs:712
+#: shell/src/calsync.rs:741
 msgid "The calendar could not be saved on the phone"
 msgstr ""
 
-#: shell/src/calsync.rs:942
+#: shell/src/calsync.rs:971
 msgid "The server lists no calendars for this account"
 msgstr ""
 
-#: shell/src/calsync.rs:1137
+#: shell/src/calsync.rs:1166
 msgid "“%1” could not be removed from %2: that calendar is no longer on the server."
 msgstr ""
 
-#: shell/src/calsync.rs:1153
+#: shell/src/calsync.rs:1182
 msgid "The calendar of “%1” is no longer on the server. The event is kept on this phone."
 msgstr ""
 
@@ -4114,7 +4262,7 @@ msgstr ""
 msgid "On this phone"
 msgstr ""
 
-#: shell/src/contactsync.rs:212 shell/src/ctl_caldav.rs:1193
+#: shell/src/contactsync.rs:212 shell/src/ctl_caldav.rs:1208
 msgid "“%1” was changed on the server. The server copy is kept."
 msgstr ""
 
@@ -4126,7 +4274,7 @@ msgstr ""
 msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
 msgstr ""
 
-#: shell/src/contactsync.rs:345 shell/src/ctl_caldav.rs:992
+#: shell/src/contactsync.rs:345 shell/src/ctl_caldav.rs:1007
 msgid "No contacts found at this address"
 msgstr ""
 
@@ -4278,191 +4426,95 @@ msgstr "Térkép"
 msgid "Remote"
 msgstr "Távirányító"
 
-#: shell/src/ctl_accounts.rs:160
+#: shell/src/ctl_accounts.rs:168
 msgid "Looking for calendars…"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:161
+#: shell/src/ctl_accounts.rs:169
 msgid "Looking for contacts…"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:162 shell/src/ctl_accounts.rs:423
+#: shell/src/ctl_accounts.rs:170 shell/src/ctl_accounts.rs:444
 msgid "Calendar is not installed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:194
+#: shell/src/ctl_accounts.rs:181
+msgid "Enter the password again, under Change password"
+msgstr ""
+
+#: shell/src/ctl_accounts.rs:207
 msgid "Write the server's address, like cloud.example.org"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:224
+#: shell/src/ctl_accounts.rs:237
 msgid "Write your email or username"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:231 shell/src/ctl_accounts.rs:722
+#: shell/src/ctl_accounts.rs:244 shell/src/ctl_accounts.rs:639
 msgid "Write the password"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:240
+#: shell/src/ctl_accounts.rs:253
 msgid "This account is already here"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:346
+#: shell/src/ctl_accounts.rs:359
 msgid "No calendars or contacts found at this address"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:398
+#: shell/src/ctl_accounts.rs:413
 msgid "Password changed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:400
+#: shell/src/ctl_accounts.rs:415
 msgid "Password changed. %1: %2"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:423
+#: shell/src/ctl_accounts.rs:444
 msgid "Not used"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:446
+#: shell/src/ctl_accounts.rs:467
 msgid "Not synced yet"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:448
+#: shell/src/ctl_accounts.rs:469
 msgid "Last sync: %1"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:475
-msgid "1 change to a contact was not sent yet. It will be lost."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:476
-msgid "%1 changes to contacts were not sent yet. They will be lost."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:477
-msgid "1 change to an event was not sent yet. It will be lost."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:478
-msgid "%1 changes to events were not sent yet. They will be lost."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:479
-msgid "1 change made on this phone was not sent yet. It will be lost."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:480
-msgid "%1 changes made on this phone were not sent yet. They will be lost."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:487
-msgid "Its events and contacts leave this phone"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:488
-msgid "Its events leave this phone"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:489
-msgid "Its contacts leave this phone"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:496
-msgid "Its events and contacts leave this phone. Nothing is deleted on the server."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:497
-msgid "Its events leave this phone. Nothing is deleted on the server."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:498
-msgid "Its contacts leave this phone. Nothing is deleted on the server."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:499
-msgid "Nothing is deleted on the server."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:510
-msgid "Remove %1?"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:518
-msgid "Turn off Calendar?"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:519
-msgid "Turn off Contacts?"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:523
-msgid "1 new event was not sent yet. It is kept on this phone."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:524
-msgid "1 new contact was not sent yet. It is kept on this phone."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:525
-msgid "%1 new events were not sent yet. They are kept on this phone."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:526
-msgid "%1 new contacts were not sent yet. They are kept on this phone."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:537 shell/src/ctl_accounts.rs:552
-msgid "“%1” was not on the server yet. It is kept on this phone."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:538 shell/src/ctl_accounts.rs:539
-msgid "%1 were not on the server yet. They are kept on this phone."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:539 shell/src/ctl_accounts.rs:539
-msgid "%1 and %2 more"
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:546
-msgid "%1 events were not on the server yet. They are back where they were."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:551
-msgid "“%1” was not moved yet. It is back in %2."
-msgstr ""
-
-#: shell/src/ctl_accounts.rs:672
+#: shell/src/ctl_accounts.rs:589
 msgid "The account could not be added. Try again"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:692
+#: shell/src/ctl_accounts.rs:609
 msgid "Account added"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:750
+#: shell/src/ctl_accounts.rs:667
 msgid "The password could not be saved. The old one is still in use"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:774
+#: shell/src/ctl_accounts.rs:696
 msgid "The password could not be saved, so the account was not added"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:781
+#: shell/src/ctl_accounts.rs:703
 msgid "Saved passwords are locked. Lock the phone, unlock it and try again"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:804
+#: shell/src/ctl_accounts.rs:727
 msgid "Account removed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:806
+#: shell/src/ctl_accounts.rs:729
 msgid "Its password could not be erased from this phone"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:903
+#: shell/src/ctl_accounts.rs:824
 msgid "Another switch is still being turned on. Try again in a moment"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:971
+#: shell/src/ctl_accounts.rs:892
 msgid "Use an app password"
 msgstr ""
 
@@ -4614,7 +4666,7 @@ msgstr ""
 msgid "No events in this file"
 msgstr ""
 
-#: shell/src/ctl_cal.rs:301 shell/src/ctl_caldav.rs:764
+#: shell/src/ctl_cal.rs:301 shell/src/ctl_caldav.rs:779
 msgid "Unlock the phone to update your calendars"
 msgstr ""
 
@@ -4634,47 +4686,47 @@ msgstr ""
 msgid "Pick an .ics file"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:294
+#: shell/src/ctl_caldav.rs:305
 msgid "The Network permission is off for Calendar and Phone in Settings > Apps"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:295
+#: shell/src/ctl_caldav.rs:306
 msgid "The Network permission is off for Phone in Settings > Apps"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:301
+#: shell/src/ctl_caldav.rs:312
 msgid "Enter the password again: Settings > Accounts > Change password"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:699
+#: shell/src/ctl_caldav.rs:714
 msgid "Calendar is not installed. Get it again from the Store"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:764
+#: shell/src/ctl_caldav.rs:779
 msgid "Unlock the phone to sync your accounts"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:1049
+#: shell/src/ctl_caldav.rs:1064
 msgid "“%1” is too old for an account's calendar: only the last %2 days are shown. Nothing was changed."
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:1050
+#: shell/src/ctl_caldav.rs:1065
 msgid "“%1” goes to the server. This phone shows it from %2 days before."
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:1165
+#: shell/src/ctl_caldav.rs:1180
 msgid "This event is no longer there"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:1188
+#: shell/src/ctl_caldav.rs:1203
 msgid "“%1” can no longer be changed on this phone."
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:1207
+#: shell/src/ctl_caldav.rs:1222
 msgid "This event could not be changed. Update your calendars and try again"
 msgstr ""
 
-#: shell/src/ctl_caldav.rs:1281
+#: shell/src/ctl_caldav.rs:1296
 msgid "Event deleted"
 msgstr "Esemény törölve"
 
@@ -5098,367 +5150,371 @@ msgstr ""
 msgid "Status"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:829
+#: shell/src/ctl_settings.rs:828
 msgid "Sync now"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:833
+#: shell/src/ctl_settings.rs:832
 msgid "Calendars"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:838
+#: shell/src/ctl_settings.rs:835
+msgid "Show or hide them in Calendar"
+msgstr ""
+
+#: shell/src/ctl_settings.rs:840
 msgid "Address books"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:844
+#: shell/src/ctl_settings.rs:846
 msgid "Account"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:845
+#: shell/src/ctl_settings.rs:847
 msgid "Username"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:846
+#: shell/src/ctl_settings.rs:848
 msgid "Server"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:848
+#: shell/src/ctl_settings.rs:850
 msgid "Remove account"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:853
+#: shell/src/ctl_settings.rs:855
 msgid "Use location"
 msgstr "Helyadatok használata"
 
-#: shell/src/ctl_settings.rs:853
+#: shell/src/ctl_settings.rs:855
 msgid "GPS of the modem"
 msgstr "A modem GPS-e"
 
-#: shell/src/ctl_settings.rs:853
+#: shell/src/ctl_settings.rs:855
 msgid "Works once the modem starts"
 msgstr "A modem elindulása után működik"
 
-#: shell/src/ctl_settings.rs:854
+#: shell/src/ctl_settings.rs:856
 msgid "Weather finds places by name, without location"
 msgstr "Az Időjárás helyadatok nélkül, név alapján keres településeket"
 
-#: shell/src/ctl_settings.rs:860
+#: shell/src/ctl_settings.rs:862
 msgid "Languages"
 msgstr "Nyelvek"
 
-#: shell/src/ctl_settings.rs:861 shell/src/ctl_settings.rs:861 shell/src/ctl_settings.rs:947
+#: shell/src/ctl_settings.rs:863 shell/src/ctl_settings.rs:863 shell/src/ctl_settings.rs:949
 msgid "Press power twice"
 msgstr "A bekapcsológomb kétszeri megnyomása"
 
-#: shell/src/ctl_settings.rs:862
+#: shell/src/ctl_settings.rs:864
 msgid "Vibration, key popup"
 msgstr "Rezgés, felugró karakterek"
 
-#: shell/src/ctl_settings.rs:863
+#: shell/src/ctl_settings.rs:865
 msgid "Date & time"
 msgstr "Dátum és idő"
 
-#: shell/src/ctl_settings.rs:867 shell/src/ctl_settings.rs:867
+#: shell/src/ctl_settings.rs:869 shell/src/ctl_settings.rs:869
 msgid "RAM swap: %1"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:868
+#: shell/src/ctl_settings.rs:870
 msgid "More apps stay open: memory they are not using is compressed in RAM. Fast, nothing written to storage"
 msgstr "Több alkalmazás maradhat nyitva a memória tömörítésével. Gyors működés, a tárhely használata nélkül."
 
-#: shell/src/ctl_settings.rs:869
+#: shell/src/ctl_settings.rs:871
 msgid "RAM"
 msgstr "RAM"
 
-#: shell/src/ctl_settings.rs:869 shell/src/ctl_settings.rs:869 shell/src/ctl_settings.rs:871
+#: shell/src/ctl_settings.rs:871 shell/src/ctl_settings.rs:871 shell/src/ctl_settings.rs:873
 msgid "%1 of %2 MB in use"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:871
+#: shell/src/ctl_settings.rs:873
 msgid "RAM swap now"
 msgstr "Aktuális lapozóterület"
 
-#: shell/src/ctl_settings.rs:871 shell/src/ctl_settings.rs:872
+#: shell/src/ctl_settings.rs:873 shell/src/ctl_settings.rs:874
 msgid " (%1 MB compressed in RAM + %2 MB on storage)"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:871 shell/src/ctl_settings.rs:872
+#: shell/src/ctl_settings.rs:873 shell/src/ctl_settings.rs:874
 msgid " (compressed in RAM)"
 msgstr " (RAM-ban tömörítve)"
 
-#: shell/src/ctl_settings.rs:871
+#: shell/src/ctl_settings.rs:873
 msgid "Not running: move the slider to start it"
 msgstr "Nem aktív. Az indításhoz mozdítsd el a csúszkát."
 
-#: shell/src/ctl_settings.rs:877
+#: shell/src/ctl_settings.rs:879
 msgid "Performance"
 msgstr "Teljesítmény"
 
-#: shell/src/ctl_settings.rs:879 shell/src/ctl_settings.rs:879
+#: shell/src/ctl_settings.rs:881 shell/src/ctl_settings.rs:881
 msgid "slower graphics, until you turn it off"
 msgstr "lassabb grafika, a kikapcsolásig"
 
-#: shell/src/ctl_settings.rs:885 shell/src/ctl_settings.rs:885
+#: shell/src/ctl_settings.rs:887 shell/src/ctl_settings.rs:887
 msgid "CPU top speed: %1"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:885 shell/src/ctl_settings.rs:885
+#: shell/src/ctl_settings.rs:887 shell/src/ctl_settings.rs:887
 msgid " (overclock)"
 msgstr " (túlhajtás)"
 
-#: shell/src/ctl_settings.rs:889 shell/src/ctl_settings.rs:891
+#: shell/src/ctl_settings.rs:891 shell/src/ctl_settings.rs:893
 msgid "Overclock"
 msgstr "Túlhajtás"
 
-#: shell/src/ctl_settings.rs:889 shell/src/ctl_settings.rs:889
+#: shell/src/ctl_settings.rs:891 shell/src/ctl_settings.rs:891
 msgid "Turned off: the phone restarted while testing it"
 msgstr "Kikapcsolva: a telefon újraindult a teszt során"
 
-#: shell/src/ctl_settings.rs:889
+#: shell/src/ctl_settings.rs:891
 msgid "Faster top speeds for this processor. Warmer, more battery; turns itself off after a crash"
 msgstr "Nagyobb processzorsebesség. Több hő és fogyasztás; összeomlás után automatikusan kikapcsol."
 
-#: shell/src/ctl_settings.rs:891
+#: shell/src/ctl_settings.rs:893
 msgid "Not available on this processor"
 msgstr "Ezen a processzoron nem érhető el"
 
-#: shell/src/ctl_settings.rs:896 shell/src/ctl_settings.rs:984
+#: shell/src/ctl_settings.rs:898 shell/src/ctl_settings.rs:986
 msgid "Processor"
 msgstr "Processzor"
 
-#: shell/src/ctl_settings.rs:897
+#: shell/src/ctl_settings.rs:899
 msgid "Cores"
 msgstr "Magok"
 
-#: shell/src/ctl_settings.rs:898
+#: shell/src/ctl_settings.rs:900
 msgid "Graphics"
 msgstr "Grafika"
 
-#: shell/src/ctl_settings.rs:906
+#: shell/src/ctl_settings.rs:908
 msgid "Graphics overclock"
 msgstr "Grafikus processzor túlhajtása"
 
-#: shell/src/ctl_settings.rs:906 shell/src/ctl_settings.rs:906 shell/src/ctl_settings.rs:909
+#: shell/src/ctl_settings.rs:908 shell/src/ctl_settings.rs:908 shell/src/ctl_settings.rs:911
 msgid "Not safe on this phone yet: it could stop it from starting"
 msgstr "Ezen a telefonon még nem biztonságos: indítási hibát okozhat"
 
-#: shell/src/ctl_settings.rs:906 shell/src/ctl_settings.rs:906 shell/src/ctl_settings.rs:911
+#: shell/src/ctl_settings.rs:908 shell/src/ctl_settings.rs:908 shell/src/ctl_settings.rs:913
 msgid "Not available on this phone yet"
 msgstr "Ezen a telefonon még nem érhető el"
 
-#: shell/src/ctl_settings.rs:909 shell/src/ctl_settings.rs:911 shell/src/ctl_settings.rs:913
+#: shell/src/ctl_settings.rs:911 shell/src/ctl_settings.rs:913 shell/src/ctl_settings.rs:915
 msgid "Deep sleep"
 msgstr "Mélyalvás"
 
-#: shell/src/ctl_settings.rs:913 shell/src/ctl_settings.rs:913
+#: shell/src/ctl_settings.rs:915 shell/src/ctl_settings.rs:915
 msgid "On: the processor rests between tasks (%1)"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:918
+#: shell/src/ctl_settings.rs:920
 msgid "Sleep with the screen off"
 msgstr "Alvó mód kikapcsolt képernyő esetén"
 
-#: shell/src/ctl_settings.rs:918
+#: shell/src/ctl_settings.rs:920
 msgid "Much longer battery. Messages and notifications arrive when the phone wakes up"
 msgstr "Jelentősen hosszabb üzemidő. Az üzenetek és értesítések az alvó módból való kilépéskor érkeznek meg"
 
-#: shell/src/ctl_settings.rs:922 shell/src/ctl_settings.rs:963
+#: shell/src/ctl_settings.rs:924 shell/src/ctl_settings.rs:965
 msgid "Reset options"
 msgstr "Beállítások visszaállítása"
 
-#: shell/src/ctl_settings.rs:926 shell/src/ctl_settings.rs:968
+#: shell/src/ctl_settings.rs:928 shell/src/ctl_settings.rs:970
 msgid "Developer options"
 msgstr "Fejlesztői beállítások"
 
-#: shell/src/ctl_settings.rs:926
+#: shell/src/ctl_settings.rs:928
 msgid "Frame rate, test updates"
 msgstr "Képfrissítési gyakoriság, tesztfrissítések"
 
-#: shell/src/ctl_settings.rs:930 shell/src/system.rs:1725
+#: shell/src/ctl_settings.rs:932 shell/src/system.rs:1725
 msgid "Restart into Windows Phone"
 msgstr "Újraindítás Windows Phone rendszerbe"
 
-#: shell/src/ctl_settings.rs:930
+#: shell/src/ctl_settings.rs:932
 msgid "Tap again to restart now"
 msgstr "Koppints újra az azonnali újraindításhoz"
 
-#: shell/src/ctl_settings.rs:930
+#: shell/src/ctl_settings.rs:932
 msgid "Windows starts first after this"
 msgstr "Ezután a Windows indul el először"
 
-#: shell/src/ctl_settings.rs:946
+#: shell/src/ctl_settings.rs:948
 msgid "Quick actions"
 msgstr "Gyorsműveletek"
 
-#: shell/src/ctl_settings.rs:947 shell/src/ctl_settings.rs:947
+#: shell/src/ctl_settings.rs:949 shell/src/ctl_settings.rs:949
 msgid "Opens: %1"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:954
+#: shell/src/ctl_settings.rs:956
 msgid "Set time automatically"
 msgstr "Idő automatikus beállítása"
 
-#: shell/src/ctl_settings.rs:954
+#: shell/src/ctl_settings.rs:956
 msgid "From the internet, when there is a connection"
 msgstr "Internetről, ha van kapcsolat"
 
-#: shell/src/ctl_settings.rs:957
+#: shell/src/ctl_settings.rs:959
 msgid "Set date and time"
 msgstr "Dátum és idő beállítása"
 
-#: shell/src/ctl_settings.rs:960
+#: shell/src/ctl_settings.rs:962
 msgid "Use 24-hour format"
 msgstr "24 órás formátum használata"
 
-#: shell/src/ctl_settings.rs:964
+#: shell/src/ctl_settings.rs:966
 msgid "Reset Wi-Fi, mobile & Bluetooth"
 msgstr "Wi-Fi, mobilhálózat és Bluetooth visszaállítása"
 
-#: shell/src/ctl_settings.rs:964
+#: shell/src/ctl_settings.rs:966
 msgid "Forget saved networks and paired devices"
 msgstr "Mentett hálózatok és párosított eszközök elfelejtése"
 
-#: shell/src/ctl_settings.rs:965
+#: shell/src/ctl_settings.rs:967
 msgid "Reset app preferences"
 msgstr "Alkalmazásbeállítások visszaállítása"
 
-#: shell/src/ctl_settings.rs:965
+#: shell/src/ctl_settings.rs:967
 msgid "Settings go back to their defaults, some after a restart. The screen lock stays"
 msgstr "A beállítások visszaállnak az alapértelmezett értékekre, némelyik csak újraindítás után. A képernyőzár megmarad."
 
-#: shell/src/ctl_settings.rs:966
-msgid "Tap again to erase notes, messages, calls, contacts, alarms, events and calendar accounts"
+#: shell/src/ctl_settings.rs:968
+msgid "Tap again to erase notes, messages, calls, contacts, alarms, events and accounts"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:966
-msgid "Notes, messages, contacts, alarms, events, calendar accounts"
+#: shell/src/ctl_settings.rs:968
+msgid "Notes, messages, contacts, alarms, events, accounts"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:969
+#: shell/src/ctl_settings.rs:971
 msgid "Show frame rate"
 msgstr "Képkockasebesség megjelenítése"
 
-#: shell/src/ctl_settings.rs:969
+#: shell/src/ctl_settings.rs:971
 msgid "Frames per second and renderer, in a corner"
 msgstr "FPS és renderelő megjelenítése a sarokban"
 
-#: shell/src/ctl_settings.rs:970
+#: shell/src/ctl_settings.rs:972
 msgid "Test updates"
 msgstr "Tesztfrissítések"
 
-#: shell/src/ctl_settings.rs:970
+#: shell/src/ctl_settings.rs:972
 msgid "New builds first, may have bugs"
 msgstr "Új verziók korai elérése, hibák előfordulhatnak"
 
-#: shell/src/ctl_settings.rs:971
+#: shell/src/ctl_settings.rs:973
 msgid "USB repair access"
 msgstr "USB-hozzáférés javításhoz"
 
-#: shell/src/ctl_settings.rs:971
+#: shell/src/ctl_settings.rs:973
 msgid "Lets the Cheip OS developer connect over the USB cable with his key, to fix this phone. From the next start"
 msgstr "Lehetővé teszi, hogy a Cheip OS fejlesztője saját kulcsával, USB-kábelen keresztül csatlakozzon a telefonhoz a javítás érdekében. A következő indítástól"
 
-#: shell/src/ctl_settings.rs:981
+#: shell/src/ctl_settings.rs:983
 msgid "This device"
 msgstr "Ez az eszköz"
 
-#: shell/src/ctl_settings.rs:982 shell/src/ctl_settings.rs:1604
+#: shell/src/ctl_settings.rs:984 shell/src/ctl_settings.rs:1601
 msgid "Device name"
 msgstr "Eszköznév"
 
-#: shell/src/ctl_settings.rs:983
+#: shell/src/ctl_settings.rs:985
 msgid "Model"
 msgstr "Modell"
 
-#: shell/src/ctl_settings.rs:984 shell/src/ctl_settings.rs:984
+#: shell/src/ctl_settings.rs:986 shell/src/ctl_settings.rs:986
 msgid "%1 cores, up to %2"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:984 shell/src/ctl_settings.rs:984
+#: shell/src/ctl_settings.rs:986 shell/src/ctl_settings.rs:986
 msgid "%1 cores"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:987
+#: shell/src/ctl_settings.rs:989
 msgid "Screen"
 msgstr "Kijelző"
 
-#: shell/src/ctl_settings.rs:988
+#: shell/src/ctl_settings.rs:990
 msgid "Software"
 msgstr "Szoftver"
 
-#: shell/src/ctl_settings.rs:989
+#: shell/src/ctl_settings.rs:991
 msgid "Cheip OS version"
 msgstr "Cheip OS verziója"
 
-#: shell/src/ctl_settings.rs:991
+#: shell/src/ctl_settings.rs:993
 msgid "Kernel"
 msgstr "Kernel"
 
-#: shell/src/ctl_settings.rs:992
+#: shell/src/ctl_settings.rs:994
 msgid "Build number"
 msgstr "Buildszám"
 
-#: shell/src/ctl_settings.rs:1012
+#: shell/src/ctl_settings.rs:1014
 msgid "1 app"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1012
+#: shell/src/ctl_settings.rs:1014
 msgid "%1 apps"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1032
+#: shell/src/ctl_settings.rs:1034
 msgid "%1, the largest is %2 (%3)"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1053 shell/src/ctl_settings.rs:1071
+#: shell/src/ctl_settings.rs:1055 shell/src/ctl_settings.rs:1073
 msgid "Pictures, camera and videos"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1054 shell/src/ctl_settings.rs:1072
+#: shell/src/ctl_settings.rs:1056 shell/src/ctl_settings.rs:1074
 msgid "Songs and recordings"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1055 shell/src/ctl_settings.rs:1073
+#: shell/src/ctl_settings.rs:1057 shell/src/ctl_settings.rs:1075
 msgid "Documents and other files"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1056 shell/src/ctl_settings.rs:1074
+#: shell/src/ctl_settings.rs:1058 shell/src/ctl_settings.rs:1076
 msgid "The Downloads folder"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1058 shell/src/ctl_settings.rs:1075
+#: shell/src/ctl_settings.rs:1060 shell/src/ctl_settings.rs:1077
 msgid "The Android system images"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1062 shell/src/ctl_settings.rs:1076
+#: shell/src/ctl_settings.rs:1064 shell/src/ctl_settings.rs:1078
 msgid "Cheip OS, caches and app settings"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1069
+#: shell/src/ctl_settings.rs:1071
 msgid "6 apps, the largest is WhatsApp (412.0 MB)"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1070
+#: shell/src/ctl_settings.rs:1072
 msgid "Foot, Mousepad"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1115
+#: shell/src/ctl_settings.rs:1117
 msgid "%1 free"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1314
+#: shell/src/ctl_settings.rs:1316
 msgid "Start Android (open any Android app) to see and change what this app may use"
 msgstr "Indítsd el az Androidot egy Android-alkalmazás megnyitásával az engedélyek megtekintéséhez és módosításához"
 
-#: shell/src/ctl_settings.rs:1317
+#: shell/src/ctl_settings.rs:1319
 msgid "Reading from Android…"
 msgstr "Adatok beolvasása az Androidból…"
 
-#: shell/src/ctl_settings.rs:1330
+#: shell/src/ctl_settings.rs:1332
 msgid "Android did not answer. Open the app once and come back"
 msgstr "Az Android nem válaszolt. Nyisd meg az alkalmazást, majd térj vissza."
 
-#: shell/src/ctl_settings.rs:1624
+#: shell/src/ctl_settings.rs:1621
 msgid "Wi-Fi did not come back: restart the phone"
 msgstr "A Wi-Fi nem állt helyre. Indítsd újra a telefont."
 
@@ -5466,35 +5522,35 @@ msgstr "A Wi-Fi nem állt helyre. Indítsd újra a telefont."
 msgid "Screen lock: swipe"
 msgstr "Képernyőzár: csúsztatás"
 
-#: shell/src/ctl_settings.rs:1382
+#: shell/src/ctl_settings.rs:1384
 msgid "Android did not change it"
 msgstr "Az Android nem módosította a beállítást"
 
-#: shell/src/ctl_settings.rs:1398
+#: shell/src/ctl_settings.rs:1400
 msgid "Letters and numbers only"
 msgstr "Csak betűk és számok"
 
-#: shell/src/ctl_settings.rs:1613
+#: shell/src/ctl_settings.rs:1610
 msgid "Developer options are already on"
 msgstr "A fejlesztői beállítások már be vannak kapcsolva"
 
-#: shell/src/ctl_settings.rs:1617
+#: shell/src/ctl_settings.rs:1614
 msgid "Developer options are on, in Settings > System"
 msgstr "A fejlesztői beállítások bekapcsolva (Beállítások > Rendszer)"
 
-#: shell/src/ctl_settings.rs:1704
+#: shell/src/ctl_settings.rs:1701
 msgid "Saved Wi-Fi networks and paired devices forgotten"
 msgstr "Mentett Wi-Fi-hálózatok és párosított eszközök elfelejtve"
 
-#: shell/src/ctl_settings.rs:1718
+#: shell/src/ctl_settings.rs:1715
 msgid "App preferences reset, some apply after a restart"
 msgstr "Alkalmazásbeállítások visszaállítva. Egyesek újraindítás után lépnek életbe."
 
-#: shell/src/ctl_settings.rs:1734
+#: shell/src/ctl_settings.rs:1731
 msgid "All data erased"
 msgstr "Minden adat törölve"
 
-#: shell/src/ctl_settings.rs:1346
+#: shell/src/ctl_settings.rs:1348
 msgid "Cheip phone"
 msgstr "Cheip telefon"
 

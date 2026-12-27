@@ -133,6 +133,18 @@ fn demo_home(home: &std::path::Path) {
     std::fs::write(home.join("Downloads/Speed Launcher.apk"), cheip_shell::apk::demo_apk("org.cheipstudio.speedlauncher", "2.4.0", 24, 26)).unwrap();
 }
 
+/// Checks that failed: the program ends with an error then, after the last
+/// picture
+static WRONG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// One line that says if something did what it should
+fn check(what: &str, ok: bool) {
+    println!("CHECK {} {what}", if ok { "ok    " } else { "FAILED" });
+    if !ok {
+        WRONG.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Settings > Accounts: an account's page, the question before it goes, and
 /// the sheet that adds one, typed in as a user would
 fn account_shots(ctx: &mut Ctx, ui: &AppWindow) {
@@ -203,7 +215,7 @@ fn account_shots(ctx: &mut Ctx, ui: &AppWindow) {
     snap("settings-accounts-search", 800);
     set.set_query("".into());
     // an account waiting for its turn to sync
-    cheip_shell::ctl_caldav::hold("a1");
+    cheip_shell::ctl_caldav::hold("a1", &cheip_shell::ctl_caldav::PARTS);
     controller::open_settings_page(ui, "accounts");
     set.invoke_row_clicked("nav:account:a1".into());
     snap("settings-account-syncing", 800);
@@ -213,14 +225,13 @@ fn account_shots(ctx: &mut Ctx, ui: &AppWindow) {
 /// the switches of its page and the questions before one goes off. Taps as a
 /// finger would; the server's answers are played here
 fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
-    use cheip_shell::{caldav::{Found, RemoteCal}, ctl_accounts, ctl_caldav::{self, Checked, Part}, ctl_settings, perms, store::{Account, CardChange, Contact, Pending, PhoneNumber}};
+    use cheip_shell::{caldav::{Found, RemoteCal}, ctl_accounts, ctl_caldav::{self, Checked, Part}, ctl_settings, perms, store::{Account, CardChange, Contact, Pending, PhoneNumber, Sent}};
     let window = ctx.window.clone();
     let (w, h) = (w_px() as f32 / 2.0, h_px() as f32 / 2.0);
     let wide = w >= 540.0 && w > h * 1.05;
     // the page: its middle, and where its rows begin
     let (cx, top) = if wide { let l = 400.0f32.min(w * 0.46); (l + (w - l) / 2.0, 92.0) } else { (w / 2.0, 132.0) };
     let set = ui.global::<Settings>();
-    let check = |what: &str, ok: bool| println!("CHECK {} {what}", if ok { "ok    " } else { "FAILED" });
     let press = |ctx: &Ctx, x: f32, y: f32| {
         let position = slint::LogicalPosition::new(x, y);
         window.dispatch_event(WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
@@ -238,6 +249,8 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         for r in set.get_rows().iter() {
             let tall = match r.kind {
                 0 => 48.0,
+                // a note of one line
+                8 => 41.0,
                 _ if r.subtitle.is_empty() && r.fault.is_empty() => 60.0,
                 _ => 76.0,
             };
@@ -255,6 +268,16 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         press(ctx, cx, top + y - over);
     };
     let row = |key: &str| set.get_rows().iter().find(|r| r.key == key);
+    // messages come one after another, by the real clock
+    let wait_for = |text: &str| {
+        for _ in 0..6 {
+            if ui.global::<Shell>().get_toast().contains(&cheip_shell::i18n::tr(text)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(3100));
+            ctl_caldav::pump();
+        }
+    };
     let list = |names: &[(&str, bool)], at: &str| Found {
         principal: format!("https://dav.example.org/p/{at}/"),
         home: format!("https://dav.example.org/{at}/"),
@@ -314,6 +337,8 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
             ctl_accounts::show_added(ui, &st.borrow(), &id, &Checked { calendars: c, books: b });
             ctx.advance(700);
             if name == "added-both" {
+                wait_for("Account added");
+                ctx.advance(500);
                 ctx.shot(&format!("{name}-toast{tail}"));
             }
             snap(ctx, name);
@@ -330,7 +355,7 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         check("on without a password: it stays off and says why", is(&id) == Some((true, false)) && row(&con).is_some_and(|r| !r.on && !r.fault.is_empty()));
         snap(ctx, "contacts-no-password");
         let n = ctl_accounts::look_begins(ui, &id, Part::Contacts).unwrap();
-        check("the switch is on while it looks", row(&con).is_some_and(|r| r.on && r.value > 0.0) && is(&id) == Some((true, false)));
+        check("the switch is on while it looks", row(&con).is_some_and(|r| r.on && r.busy) && is(&id) == Some((true, false)));
         snap(ctx, "contacts-looking");
         check("one look at a time", ctl_accounts::look_begins(ui, &id, Part::Calendar).is_none());
         // the note under it makes the row higher: the tap knows
@@ -380,9 +405,23 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         page(ctx, &id);
         snap(ctx, "no-permission");
         perms::set("phone", "net", true);
-        ctl_caldav::hold(&id);
+        ctl_caldav::hold(&id, &ctl_caldav::PARTS);
         page(ctx, &id);
         snap(ctx, "syncing");
+        if wide {
+            scroll(ctx, -200.0);
+            snap(ctx, "syncing-wheel");
+        }
+        // a new password that one part did not take
+        set.invoke_row_clicked(format!("act:accpass:{id}").into());
+        ctx.advance(600);
+        check("the sheet for the password is open", set.get_acc_open());
+        ctl_accounts::show_changed(ui, &[(Part::Contacts, "The server did not answer".into())]);
+        check("it is closed after the change", !set.get_acc_open());
+        wait_for("Password changed");
+        ctx.advance(500);
+        check("it says which part did not take it", ui.global::<Shell>().get_toast().contains("Contacts: The server") || std::env::var("CHEIP_LANG").is_ok());
+        ctx.shot(&format!("password-changed{tail}"));
 
         // the questions: changes of both wait
         {
@@ -413,17 +452,10 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         tap(ctx, &con);
         check("contacts off asks first", !set.get_acc_ask_id().is_empty() && is(&id) == Some((true, true)));
         snap(ctx, "ask-contacts-off");
-        set.invoke_row_clicked(set.get_acc_ask_id());
+        set.invoke_turn_off_part(set.get_acc_ask_id());
         check("turned off, and nothing waits for it", is(&id) == Some((true, false)) && st.borrow().store.data.card_changes.is_empty() && st.borrow().store.data.books.is_empty());
         check("those the server did not have are the phone's own", st.borrow().store.data.contacts.iter().filter(|c| c.id > 900 && c.going.is_empty()).count() == 5);
-        // messages come one after another, by the real clock
-        for _ in 0..6 {
-            if ui.global::<Shell>().get_toast().contains("Ada Lovelace") {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(3100));
-            ctl_caldav::pump();
-        }
+        wait_for("Ada Lovelace");
         ctx.advance(500);
         let told = ui.global::<Shell>().get_toast();
         check("three of their names are told", told.contains("Ada Lovelace") && told.contains(long) && !told.contains("Alan Turing"));
@@ -436,6 +468,15 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         check("no Sync now for an account that is not used", row(&format!("act:accsync:{id}")).is_none());
         scroll(ctx, 4000.0);
         snap(ctx, "not-used");
+        // without the Calendar app its switch does not go on
+        controller::REMOVED.lock().unwrap().push("calendar".into());
+        page(ctx, &id);
+        tap(ctx, &cal);
+        check("no Calendar app: its switch stays off", row(&cal).is_some_and(|r| r.kind == 9 && !r.on && !r.subtitle.is_empty()) && is(&id) == Some((false, false)));
+        set.invoke_row_toggled(cal.as_str().into(), true);
+        check("nor by another way", is(&id) == Some((false, false)) && row(&cal).is_some_and(|r| !r.on && !r.busy));
+        snap(ctx, "no-calendar-app");
+        controller::REMOVED.lock().unwrap().retain(|a| a != "calendar");
         let _ = st.borrow_mut().store.remove_account(&id);
         let id = account(long, &format!("{long}@example.org"), Some(&cals), Some(&books));
         page(ctx, &id);
@@ -443,6 +484,36 @@ fn account_part_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         set.invoke_row_clicked(format!("act:accask:{id}").into());
         snap(ctx, "ask-remove-long");
         set.invoke_acc_close();
+        // the most it can say at once: sideways it scrolls to its buttons
+        {
+            let mut s = st.borrow_mut();
+            let c = s.store.data.account_cals.iter().find(|c| c.account == id).unwrap().id.clone();
+            let b = s.store.data.books.iter().find(|b| b.account == id).unwrap().id.clone();
+            s.store.queue(Pending { cal: c.clone(), href: "lost".into(), op: "put".into(), ..Default::default() });
+            s.store.data.card_changes.push(CardChange { seq: 900, contact: 900, book: b.clone(), op: "delete".into(), ..Default::default() });
+            for (n, tried) in [(1, false), (2, true)] {
+                let e = s.store.add_event_full("2030-01-01", "09:00", "New", 0);
+                let e = s.store.data.events.iter_mut().find(|x| x.id == e).unwrap();
+                (e.cal, e.href) = (c.clone(), format!("new{n}"));
+                s.store.queue(Pending { cal: c.clone(), href: format!("new{n}"), op: "put".into(), own: true, is_new: true, tried, ..Default::default() });
+                let contact = 900 + n;
+                s.store.data.contacts.push(Contact { id: contact, going: b.clone(), ..Contact::new("New", vec![]) });
+                s.store.data.card_changes.push(CardChange { seq: contact, contact, book: b.clone(), op: "put".into(), is_new: true, sent: if tried { vec![Sent::Delete] } else { vec![] }, ..Default::default() });
+            }
+        }
+        set.invoke_row_clicked(format!("act:accask:{id}").into());
+        check("it names all that waits", set.get_acc_ask_text().split_once("\n\n").is_some_and(|t| t.1.lines().count() == 6));
+        snap(ctx, "ask-remove-most");
+        window.dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(w / 2.0, h / 2.0), delta_x: 0.0, delta_y: -400.0 });
+        snap(ctx, "ask-remove-most-end");
+        set.invoke_remove_account(id.as_str().into());
+        check("removed, and the new ones are the phone's own", is(&id).is_none() && st.borrow().store.data.contacts.iter().filter(|c| c.id > 900 && c.going.is_empty()).count() == 2);
+        st.borrow_mut().store.data.contacts.retain(|c| c.id < 900);
+        st.borrow_mut().store.data.events.retain(|e| e.title != "New");
+        let id = account(long, &format!("{long}@example.org"), Some(&cals), Some(&books));
+        page(ctx, &id);
+        set.invoke_back();
+        snap(ctx, "list-long");
         let _ = st.borrow_mut().store.remove_account(&id);
     }
     ui.global::<Style>().invoke_set_theme(0);
@@ -582,7 +653,6 @@ fn phone_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
         window.dispatch_event(WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
         ctx.advance(700);
     };
-    let check = |what: &str, ok: bool| println!("CHECK {} {what}", if ok { "ok    " } else { "FAILED" });
     let (w, h) = (w_px() as f32 / 2.0, h_px() as f32 / 2.0);
     let land = w > h;
     let (cx, top) = if land { (88.0, 72.0) } else { (0.0, 96.0) };
@@ -864,6 +934,15 @@ fn phone_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
 }
 
 fn main() {
+    pictures();
+    let wrong = WRONG.load(std::sync::atomic::Ordering::Relaxed);
+    if wrong > 0 {
+        eprintln!("{wrong} checks failed");
+        std::process::exit(1);
+    }
+}
+
+fn pictures() {
     let out = std::env::args().nth(1).unwrap_or_else(|| "screens".into());
     std::fs::create_dir_all(&out).unwrap();
     for e in std::fs::read_dir(&out).unwrap().flatten() {

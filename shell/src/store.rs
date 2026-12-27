@@ -130,6 +130,10 @@ pub struct Account {
     pub card_home: String,
     pub card_error: String,
     pub card_sync: i64,
+    /// Goes up each time Calendar is switched off: a sync that began before
+    /// is not the one of now
+    #[serde(skip)]
+    pub cal_turn: u32,
 }
 
 /// A calendar of an account
@@ -1056,6 +1060,7 @@ impl Store {
             a.cal = false;
             a.last_sync = 0;
             a.error.clear();
+            a.cal_turn += 1;
         }
         self.drop_account_cals(|c| c.account == account)
     }
