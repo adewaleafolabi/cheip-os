@@ -120,7 +120,7 @@ impl Looks {
     fn on(&self, id: &str, part: Part) -> bool {
         self.running.as_ref().is_some_and(|(_, w)| w.0 == id && w.1 == part)
     }
-    /// Switched off again, or the account goes
+    /// Switched off again, the account goes, or it has a new password
     fn cancel(&mut self, id: &str) {
         self.running.take_if(|(_, w)| w.0 == id);
     }
@@ -372,8 +372,9 @@ fn renew(s: &mut Store, id: &str, set_pass: impl FnOnce(&str) -> bool) -> Option
     if kept {
         a.error.clear();
         a.card_error.clear();
-        // what a look said, with the old one
+        // what a look said, or will say, with the old one
         WHY.with(|w| w.borrow_mut().retain(|(of, _), _| of != id));
+        LOOKS.with(|l| l.borrow_mut().cancel(id));
     }
     Some(kept)
 }
@@ -1046,6 +1047,24 @@ mod tests {
         assert_eq!(renew(&mut s, "a1", |_| true), Some(true));
         assert_eq!(faults(&s.data.accounts[0]), ["", ""]);
         assert_eq!(faults(&two), ["", "No network"], "another account's stay");
+    }
+
+    /// A look that still runs went out with the old one
+    #[test]
+    fn a_new_password_ends_the_look() {
+        let mut s = with_both();
+        let start = |id: &str| LOOKS.with(|l| l.borrow_mut().start(id, Part::Contacts)).unwrap();
+        let finish = |n: u64| LOOKS.with(|l| l.borrow_mut().finish(n));
+        let n = start("a1");
+        assert_eq!(renew(&mut s, "a1", |_| false), Some(false));
+        assert_eq!(finish(n), Some(("a1".into(), Part::Contacts)), "the old one stays: its answer counts");
+        let n = start("a1");
+        assert_eq!(renew(&mut s, "a1", |_| true), Some(true));
+        assert_eq!(finish(n), None);
+        assert!(!switches(&s.data.accounts[0], false).iter().any(|p| p.looking));
+        let n = start("a2");
+        assert_eq!(renew(&mut s, "a1", |_| true), Some(true));
+        assert_eq!(finish(n), Some(("a2".into(), Part::Contacts)), "another account's goes on");
     }
 
     #[test]

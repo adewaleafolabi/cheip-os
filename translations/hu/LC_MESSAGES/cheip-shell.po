@@ -43,7 +43,7 @@ msgstr ""
 msgid "Sign in to a calendar account to see and change its events here."
 msgstr ""
 
-#: shell/ui/apps.slint:75 shell/ui/phone.slint:403 shell/src/ctl_settings.rs:830
+#: shell/ui/apps.slint:75 shell/ui/phone.slint:409 shell/src/ctl_settings.rs:830
 msgid "Read only"
 msgstr ""
 
@@ -130,7 +130,7 @@ msgstr "Emlékeztető"
 msgid "Cancel"
 msgstr "Mégse"
 
-#: shell/ui/apps.slint:280 shell/ui/phone.slint:502 shell/ui/remote.slint:116
+#: shell/ui/apps.slint:280 shell/ui/phone.slint:508 shell/ui/remote.slint:116
 msgid "Save"
 msgstr "Mentés"
 
@@ -198,7 +198,7 @@ msgstr "Összes"
 msgid "Pinned"
 msgstr "Rögzített"
 
-#: shell/ui/apps.slint:605 shell/ui/phone.slint:235 shell/ui/store.slint:323
+#: shell/ui/apps.slint:605 shell/ui/phone.slint:241 shell/ui/store.slint:323
 msgid " more"
 msgstr " további"
 
@@ -382,19 +382,19 @@ msgstr "Leállítás"
 msgid "Snooze"
 msgstr "Szundi"
 
-#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1450
+#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1456
 msgid "Home"
 msgstr ""
 
-#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1451
+#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1457
 msgid "Work"
 msgstr ""
 
-#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1452
+#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1458
 msgid "Other"
 msgstr ""
 
-#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1453
+#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1459
 msgid "Mobile"
 msgstr ""
 
@@ -474,7 +474,7 @@ msgstr "A kilépéshez tartsd lenyomva"
 msgid "Tap for the night clock, hold to leave"
 msgstr "Az éjszakai órához koppints, kilépéshez tartsd lenyomva"
 
-#: shell/ui/files.slint:87 shell/ui/phone.slint:525 shell/ui/settings.slint:1318
+#: shell/ui/files.slint:87 shell/ui/phone.slint:531 shell/ui/settings.slint:1318
 msgid "Name"
 msgstr "Név"
 
@@ -942,7 +942,7 @@ msgstr "Nevek, számok és szavak az üzenetekben"
 msgid "Nothing matches "
 msgstr "Nincs találat erre: "
 
-#: shell/ui/messages.slint:243 apps/novagram/src/tg.rs:1888 shell/src/ctl_comm.rs:451
+#: shell/ui/messages.slint:243 apps/novagram/src/tg.rs:1888 shell/src/ctl_comm.rs:456
 msgid "Blocked"
 msgstr "Letiltva"
 
@@ -958,7 +958,7 @@ msgstr "Még nincsenek üzenetek. Köszönj!"
 msgid "Send to "
 msgstr "Küldés ide: "
 
-#: shell/ui/messages.slint:382 shell/ui/phone.slint:340
+#: shell/ui/messages.slint:382 shell/ui/phone.slint:346
 msgid "No contacts yet"
 msgstr "Még nincs névjegy"
 
@@ -966,7 +966,7 @@ msgstr "Még nincs névjegy"
 msgid "Type a number in To"
 msgstr "Adj meg egy számot a Címzett mezőben"
 
-#: shell/ui/messages.slint:409 shell/ui/phone.slint:409 shell/ui/phone.slint:437
+#: shell/ui/messages.slint:409 shell/ui/phone.slint:415 shell/ui/phone.slint:443
 msgid "Message"
 msgstr "Üzenet"
 
@@ -994,175 +994,175 @@ msgstr " beszélgetést?"
 msgid "All their messages go. This can't be undone"
 msgstr "Minden üzenet törlődik. Ez a művelet nem vonható vissza"
 
-#: shell/ui/phone.slint:153 shell/src/controller.rs:138
+#: shell/ui/phone.slint:159 shell/src/controller.rs:138
 msgid "Phone"
 msgstr "Telefon"
 
-#: shell/ui/phone.slint:153 shell/ui/phone.slint:358
+#: shell/ui/phone.slint:159 shell/ui/phone.slint:364
 msgid "Recents"
 msgstr "Legutóbbiak"
 
-#: shell/ui/phone.slint:153 shell/ui/phone.slint:359 shell/ui/phone.slint:481
+#: shell/ui/phone.slint:159 shell/ui/phone.slint:365 shell/ui/phone.slint:487
 msgid "Contacts"
 msgstr "Névjegyek"
 
-#: shell/ui/phone.slint:159 shell/src/ctl_settings.rs:923
+#: shell/ui/phone.slint:165 shell/src/ctl_settings.rs:923
 msgid "More"
 msgstr "Továbbiak"
 
-#: shell/ui/phone.slint:193
+#: shell/ui/phone.slint:199
 msgid "Enter a number"
 msgstr "Telefonszám megadása"
 
-#: shell/ui/phone.slint:263 shell/ui/phone.slint:408 shell/ui/phone.slint:442
+#: shell/ui/phone.slint:269 shell/ui/phone.slint:414 shell/ui/phone.slint:448
 msgid "Call"
 msgstr "Hívás"
 
-#: shell/ui/phone.slint:303
+#: shell/ui/phone.slint:309
 msgid "No calls yet"
 msgstr "Még nincs hívás"
 
-#: shell/ui/phone.slint:303
+#: shell/ui/phone.slint:309
 msgid "Calls you make and receive show up here"
 msgstr "Itt jelennek meg a kezdeményezett és fogadott hívások."
 
-#: shell/ui/phone.slint:340
+#: shell/ui/phone.slint:346
 msgid "Tap Contact to add one"
 msgstr "Új névjegyhez koppints a Névjegy gombra."
 
-#: shell/ui/phone.slint:344 apps/novagram/src/tg.rs:360
+#: shell/ui/phone.slint:350 apps/novagram/src/tg.rs:360
 msgid "Contact"
 msgstr "Névjegy"
 
-#: shell/ui/phone.slint:357 shell/ui/phone.slint:787
+#: shell/ui/phone.slint:363 shell/ui/phone.slint:793
 msgid "Keypad"
 msgstr "Tárcsázó"
 
-#: shell/ui/phone.slint:387
+#: shell/ui/phone.slint:393
 msgid "Not in your contacts"
 msgstr "Nem szerepel a névjegyek között"
 
-#: shell/ui/phone.slint:411
+#: shell/ui/phone.slint:417
 msgid "Favorite"
 msgstr "Kedvenc"
 
-#: shell/ui/phone.slint:414
+#: shell/ui/phone.slint:420
 msgid "Edit"
 msgstr "Szerkesztés"
 
-#: shell/ui/phone.slint:415
+#: shell/ui/phone.slint:421
 msgid "Add contact"
 msgstr "Névjegy hozzáadása"
 
-#: shell/ui/phone.slint:417 apps/novagram/ui/app.slint:972
+#: shell/ui/phone.slint:423 apps/novagram/ui/app.slint:972
 msgid "Unblock"
 msgstr "Letiltás feloldása"
 
-#: shell/ui/phone.slint:417 apps/novagram/ui/app.slint:972
+#: shell/ui/phone.slint:423 apps/novagram/ui/app.slint:972
 msgid "Block"
 msgstr "Letiltás"
 
-#: shell/ui/phone.slint:454
+#: shell/ui/phone.slint:460
 msgid "Delete contact"
 msgstr "Névjegy törlése"
 
-#: shell/ui/phone.slint:462
+#: shell/ui/phone.slint:468
 msgid "Keep"
 msgstr "Megtartás"
 
-#: shell/ui/phone.slint:485
+#: shell/ui/phone.slint:491
 msgid "Import from file"
 msgstr ""
 
-#: shell/ui/phone.slint:486
+#: shell/ui/phone.slint:492
 msgid "Export to file"
 msgstr ""
 
-#: shell/ui/phone.slint:498
+#: shell/ui/phone.slint:504
 msgid "New contact"
 msgstr "Új névjegy"
 
-#: shell/ui/phone.slint:498
+#: shell/ui/phone.slint:504
 msgid "Edit contact"
 msgstr "Névjegy szerkesztése"
 
-#: shell/ui/phone.slint:539
+#: shell/ui/phone.slint:545
 msgid "Numbers starting with + or 00 keep their own country code"
 msgstr "A + vagy 00 jellel kezdődő számok megtartják saját országkódjukat."
 
-#: shell/ui/phone.slint:550
+#: shell/ui/phone.slint:556
 msgid "Kind of number"
 msgstr ""
 
-#: shell/ui/phone.slint:559
+#: shell/ui/phone.slint:565
 msgid "Number"
 msgstr "Telefonszám"
 
-#: shell/ui/phone.slint:566
+#: shell/ui/phone.slint:572
 msgid "Remove number"
 msgstr ""
 
-#: shell/ui/phone.slint:573
+#: shell/ui/phone.slint:579
 msgid "Add number"
 msgstr ""
 
-#: shell/ui/phone.slint:581 shell/ui/phone.slint:583 shell/ui/phone.slint:628
+#: shell/ui/phone.slint:587 shell/ui/phone.slint:589 shell/ui/phone.slint:634
 msgid "Saved in"
 msgstr ""
 
-#: shell/ui/phone.slint:599
+#: shell/ui/phone.slint:605
 msgid "Country code"
 msgstr "Országhívószám"
 
-#: shell/ui/phone.slint:602
+#: shell/ui/phone.slint:608
 msgid "Search country or code"
 msgstr "Ország vagy hívószám keresése"
 
-#: shell/ui/phone.slint:710
+#: shell/ui/phone.slint:716
 msgid "Incoming call, silent"
 msgstr "Bejövő hívás, néma"
 
-#: shell/ui/phone.slint:710
+#: shell/ui/phone.slint:716
 msgid "Incoming call"
 msgstr "Bejövő hívás"
 
-#: shell/ui/phone.slint:711
+#: shell/ui/phone.slint:717
 msgid "On hold"
 msgstr "Tartásban"
 
-#: shell/ui/phone.slint:726 shell/ui/phone.slint:732 apps/novagram/ui/app.slint:1334
+#: shell/ui/phone.slint:732 shell/ui/phone.slint:738 apps/novagram/ui/app.slint:1334
 msgid "Decline"
 msgstr "Elutasítás"
 
-#: shell/ui/phone.slint:745 shell/ui/phone.slint:751 apps/novagram/ui/app.slint:1335
+#: shell/ui/phone.slint:751 shell/ui/phone.slint:757 apps/novagram/ui/app.slint:1335
 msgid "Answer"
 msgstr "Fogadás"
 
-#: shell/ui/phone.slint:786
+#: shell/ui/phone.slint:792
 msgid "Unmute"
 msgstr "Némítás feloldása"
 
-#: shell/ui/phone.slint:786 shell/ui/remote.slint:25 apps/novagram/ui/app.slint:1353
+#: shell/ui/phone.slint:792 shell/ui/remote.slint:25 apps/novagram/ui/app.slint:1353
 msgid "Mute"
 msgstr "Némítás"
 
-#: shell/ui/phone.slint:788 apps/novagram/ui/app.slint:1354
+#: shell/ui/phone.slint:794 apps/novagram/ui/app.slint:1354
 msgid "Speaker"
 msgstr "Kihangosítás"
 
-#: shell/ui/phone.slint:789
+#: shell/ui/phone.slint:795
 msgid "Resume"
 msgstr "Folytatás"
 
-#: shell/ui/phone.slint:789
+#: shell/ui/phone.slint:795
 msgid "Hold"
 msgstr "Tartás"
 
-#: shell/ui/phone.slint:799
+#: shell/ui/phone.slint:805
 msgid "End call"
 msgstr "Hívás befejezése"
 
-#: shell/ui/phone.slint:807
+#: shell/ui/phone.slint:813
 msgid "Hide keypad"
 msgstr "Tárcsázó elrejtése"
 
@@ -4210,15 +4210,15 @@ msgstr ""
 msgid "No network"
 msgstr ""
 
-#: shell/src/calsync.rs:78 shell/src/calsync.rs:702 shell/src/contactsync.rs:312
+#: shell/src/calsync.rs:78 shell/src/calsync.rs:702 shell/src/contactsync.rs:321
 msgid "The server did not answer"
 msgstr ""
 
-#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:218
+#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:226
 msgid "“%1” could not be changed on the server."
 msgstr ""
 
-#: shell/src/calsync.rs:321 shell/src/contactsync.rs:217 shell/src/contactsync.rs:256
+#: shell/src/calsync.rs:321 shell/src/contactsync.rs:225 shell/src/contactsync.rs:264
 msgid "“%1” could not be saved to %2. It is kept on this phone."
 msgstr ""
 
@@ -4226,19 +4226,19 @@ msgstr ""
 msgid "“%1” could not be moved to %2. It is back in %3."
 msgstr ""
 
-#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:233
+#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:241
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr ""
 
-#: shell/src/calsync.rs:422 shell/src/contactsync.rs:225 shell/src/ctl_caldav.rs:1210
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:233 shell/src/ctl_caldav.rs:1210
 msgid "“%1” was deleted on the server."
 msgstr ""
 
-#: shell/src/calsync.rs:439 shell/src/contactsync.rs:233
+#: shell/src/calsync.rs:439 shell/src/contactsync.rs:241
 msgid "The server does not delete “%1” yet. It is tried again."
 msgstr ""
 
-#: shell/src/calsync.rs:655 shell/src/contactsync.rs:115
+#: shell/src/calsync.rs:655 shell/src/contactsync.rs:118
 msgid "Something in this account could not be read"
 msgstr ""
 
@@ -4250,11 +4250,11 @@ msgstr ""
 msgid "The server lists no calendars for this account"
 msgstr ""
 
-#: shell/src/calsync.rs:1166
+#: shell/src/calsync.rs:1168
 msgid "“%1” could not be removed from %2: that calendar is no longer on the server."
 msgstr ""
 
-#: shell/src/calsync.rs:1182
+#: shell/src/calsync.rs:1184
 msgid "The calendar of “%1” is no longer on the server. The event is kept on this phone."
 msgstr ""
 
@@ -4262,27 +4262,27 @@ msgstr ""
 msgid "On this phone"
 msgstr ""
 
-#: shell/src/contactsync.rs:216 shell/src/ctl_caldav.rs:1208
+#: shell/src/contactsync.rs:224 shell/src/ctl_caldav.rs:1208
 msgid "“%1” was changed on the server. The server copy is kept."
 msgstr ""
 
-#: shell/src/contactsync.rs:254
+#: shell/src/contactsync.rs:262
 msgid "“%1” could not be removed from %2: that address book is no longer on the server."
 msgstr ""
 
-#: shell/src/contactsync.rs:258
+#: shell/src/contactsync.rs:266
 msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
 msgstr ""
 
-#: shell/src/contactsync.rs:365 shell/src/ctl_caldav.rs:1007
+#: shell/src/contactsync.rs:374 shell/src/ctl_caldav.rs:1007
 msgid "No contacts found at this address"
 msgstr ""
 
-#: shell/src/contactsync.rs:373
+#: shell/src/contactsync.rs:382
 msgid "The server lists no address books for this account"
 msgstr ""
 
-#: shell/src/contactsync.rs:731
+#: shell/src/contactsync.rs:735
 msgid "The contacts could not be saved on the phone"
 msgstr ""
 
@@ -4434,7 +4434,7 @@ msgstr ""
 msgid "Looking for contacts…"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:170 shell/src/ctl_accounts.rs:444
+#: shell/src/ctl_accounts.rs:170 shell/src/ctl_accounts.rs:445
 msgid "Calendar is not installed"
 msgstr ""
 
@@ -4450,7 +4450,7 @@ msgstr ""
 msgid "Write your email or username"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:244 shell/src/ctl_accounts.rs:639
+#: shell/src/ctl_accounts.rs:244 shell/src/ctl_accounts.rs:640
 msgid "Write the password"
 msgstr ""
 
@@ -4462,59 +4462,59 @@ msgstr ""
 msgid "No calendars or contacts found at this address"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:413
+#: shell/src/ctl_accounts.rs:414
 msgid "Password changed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:415
+#: shell/src/ctl_accounts.rs:416
 msgid "Password changed. %1: %2"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:444
+#: shell/src/ctl_accounts.rs:445
 msgid "Not used"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:467
+#: shell/src/ctl_accounts.rs:468
 msgid "Not synced yet"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:469
+#: shell/src/ctl_accounts.rs:470
 msgid "Last sync: %1"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:589
+#: shell/src/ctl_accounts.rs:590
 msgid "The account could not be added. Try again"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:609
+#: shell/src/ctl_accounts.rs:610
 msgid "Account added"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:667
+#: shell/src/ctl_accounts.rs:668
 msgid "The password could not be saved. The old one is still in use"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:696
+#: shell/src/ctl_accounts.rs:697
 msgid "The password could not be saved, so the account was not added"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:703
+#: shell/src/ctl_accounts.rs:704
 msgid "Saved passwords are locked. Lock the phone, unlock it and try again"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:727
+#: shell/src/ctl_accounts.rs:728
 msgid "Account removed"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:729
+#: shell/src/ctl_accounts.rs:730
 msgid "Its password could not be erased from this phone"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:824
+#: shell/src/ctl_accounts.rs:825
 msgid "Another switch is still being turned on. Try again in a moment"
 msgstr ""
 
-#: shell/src/ctl_accounts.rs:892
+#: shell/src/ctl_accounts.rs:893
 msgid "Use an app password"
 msgstr ""
 
@@ -4754,87 +4754,87 @@ msgstr "Mappa megnyitása"
 msgid "Saved in %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:450
+#: shell/src/ctl_comm.rs:455
 msgid "Missed"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:452
+#: shell/src/ctl_comm.rs:457
 msgid "Incoming"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:453
+#: shell/src/ctl_comm.rs:458
 msgid "Outgoing"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:971
+#: shell/src/ctl_comm.rs:977
 msgid "Import contacts"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:985
+#: shell/src/ctl_comm.rs:991
 msgid "Saved in Documents: %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:986 shell/src/ctl_mail.rs:679
+#: shell/src/ctl_comm.rs:992 shell/src/ctl_mail.rs:679
 msgid "Could not save the file"
 msgstr "Nem sikerült menteni a fájlt"
 
-#: shell/src/ctl_comm.rs:1149
+#: shell/src/ctl_comm.rs:1155
 msgid "Modem not available, message not sent"
 msgstr "A modem nem érhető el. Az üzenet nem lett elküldve."
 
-#: shell/src/ctl_comm.rs:1171
+#: shell/src/ctl_comm.rs:1177
 msgid "Sending failed"
 msgstr "Sikertelen küldés"
 
-#: shell/src/ctl_comm.rs:1271
+#: shell/src/ctl_comm.rs:1277
 msgid "Message copied"
 msgstr "Üzenet másolva"
 
-#: shell/src/ctl_comm.rs:1271
+#: shell/src/ctl_comm.rs:1277
 msgid "Messages copied"
 msgstr "Üzenetek másolva"
 
-#: shell/src/ctl_comm.rs:1442 shell/src/ctl_comm.rs:1465
+#: shell/src/ctl_comm.rs:1448 shell/src/ctl_comm.rs:1471
 msgid "No contacts in this file"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1444
+#: shell/src/ctl_comm.rs:1450
 msgid "Contacts in this file: %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1474
+#: shell/src/ctl_comm.rs:1480
 msgid "Contacts added: %1"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1476
+#: shell/src/ctl_comm.rs:1482
 msgid "Contacts added: %1, already there: %2"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:944
+#: shell/src/ctl_comm.rs:950
 msgid "This address book cannot be changed any more. The contact is kept on this phone"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:949
+#: shell/src/ctl_comm.rs:955
 msgid "This address book cannot be changed any more"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:955
+#: shell/src/ctl_comm.rs:961
 msgid "This contact is no longer there. Save again to add it as a new one"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:980
+#: shell/src/ctl_comm.rs:986
 msgid "No contacts to export"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1018
+#: shell/src/ctl_comm.rs:1024
 msgid "Number blocked"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1020
+#: shell/src/ctl_comm.rs:1026
 msgid "Number unblocked"
 msgstr ""
 
-#: shell/src/ctl_comm.rs:1291
+#: shell/src/ctl_comm.rs:1297
 msgid "SIM unlocked"
 msgstr "SIM-kártya feloldva"
 

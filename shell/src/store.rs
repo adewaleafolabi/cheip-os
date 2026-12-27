@@ -135,6 +135,9 @@ pub struct Account {
     /// is not the one of now
     #[serde(skip)]
     pub cal_turn: u32,
+    /// The same for Contacts
+    #[serde(skip)]
+    pub card_turn: u32,
 }
 
 /// A calendar of an account
@@ -332,8 +335,9 @@ pub struct CardChange {
     pub places: Vec<Vec<Option<usize>>>,
     /// The person was told that the server does not take it
     pub told: bool,
-    /// New, and the server said that it has it, but it was not seen there:
-    /// it is looked for, and never sent again
+    /// The server said that it has the last of `sent`, but it was not seen
+    /// there. A new contact is looked for, and never sent again. For an edit
+    /// `before` is over: when that is there, somebody put it back
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub answered: bool,
     /// As `BookContact::unseen`, for when cards.json is lost

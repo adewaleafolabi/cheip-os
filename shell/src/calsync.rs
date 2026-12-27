@@ -1098,7 +1098,9 @@ impl<D: Desk> Run<'_, D> {
             }
             s.save();
             true
-        })?;
+        });
+        // switched off or removed since: who did that did not know the file
+        let kept = kept.inspect_err(|_| self.drop_leftover(id))?;
         if kept {
             self.desk.show();
         } else {

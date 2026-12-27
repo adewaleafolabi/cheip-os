@@ -84,16 +84,19 @@ impl CardChange {
     /// Some servers write the numbers they get in their own way: that is
     /// still what was sent, and a number the person did not change since
     /// stays as it is there. Not so for what the change was made on, that
-    /// was read from the server: written in another way, somebody did it
+    /// was read from the server: written in another way, somebody did it.
+    ///
+    /// Once the server said that it has what was sent (`answered`), only
+    /// that counts, and a number may have got its country there too
     pub fn edit_for(&self, server: &Shown) -> Option<Edit> {
-        if *server == self.before {
+        if *server == self.before && !self.answered {
             return Some(self.after.clone());
         }
         let find = |same: &dyn Fn(&Shown) -> bool| self.sent.iter().enumerate().rev().find_map(|(k, s)| match s {
             Sent::Put(p) if same(p) => Some((k, p)),
             _ => None,
         });
-        let (k, sent) = find(&|p| p == server).or_else(|| find(&|p| alike(p, server)))?;
+        let (k, sent) = find(&|p| p == server).or_else(|| find(&|p| alike(p, server))).or_else(|| find(&|p| self.answered && agree(p, server, same_number)))?;
         let mut e = self.edit_on(server, self.places.get(k));
         for n in &mut e.numbers {
             if let Some(i) = n.from.filter(|&i| sent.numbers.get(i).is_some_and(|s| s.number == n.number)) {
@@ -132,6 +135,7 @@ impl CardChange {
         self.sent.clear();
         self.places.clear();
         self.told = false;
+        self.answered = false;
     }
 
     fn turn_to_delete(&mut self) {
@@ -165,7 +169,12 @@ fn clean(want: Edit, had: usize) -> Option<Edit> {
 /// without its country is one: here that is somebody's change
 pub(crate) fn alike(a: &Shown, b: &Shown) -> bool {
     let plain = |n: &str| n.replace(|c: char| c.is_whitespace() || "-./()".contains(c), "");
-    a.name == b.name && a.numbers.len() == b.numbers.len() && a.numbers.iter().zip(&b.numbers).all(|(x, y)| x.label == y.label && plain(&x.number) == plain(&y.number))
+    agree(a, b, |x, y| plain(x) == plain(y))
+}
+
+/// The same name, and number by number `same`
+fn agree(a: &Shown, b: &Shown, same: impl Fn(&str, &str) -> bool) -> bool {
+    a.name == b.name && a.numbers.len() == b.numbers.len() && a.numbers.iter().zip(&b.numbers).all(|(x, y)| x.label == y.label && same(&x.number, &y.number))
 }
 
 fn book_number(id: &str) -> i64 {
@@ -281,12 +290,12 @@ impl Store {
     }
 }
 
-/// What the screens use
 /// The order in which contacts that share a number answer for it
 fn rank(p: &Person) -> (bool, bool, String, i64) {
     (!p.favorite, !p.book.is_empty(), p.name.to_lowercase(), p.id)
 }
 
+/// What the screens use
 impl Store {
     /// Every contact to show, of both lists and in no order: those with a
     /// number, in the address books that are on. One that is only on this
@@ -574,6 +583,7 @@ impl Store {
             a.contacts = false;
             a.card_sync = 0;
             a.card_error.clear();
+            a.card_turn += 1;
         }
         self.drop_books(|b| b.account == account)
     }
@@ -758,6 +768,16 @@ impl Store {
         }
         c.sent.push(out);
         c.places.push((0..c.after.numbers.len()).map(Some).collect());
+    }
+
+    /// The server said that it has what `card_sent` noted last, and gave no
+    /// etag: nobody has seen it there yet. The versions sent before that one
+    /// are over. The caller saves data.json before it looks
+    pub fn card_answered(&mut self, seq: i64) {
+        let Some(c) = self.data.card_changes.iter_mut().find(|c| c.seq == seq) else { return };
+        c.answered = true;
+        c.sent.drain(..c.sent.len().saturating_sub(1));
+        c.places.drain(..c.places.len().saturating_sub(1));
     }
 
     /// The server has `got` now: what was sent, or what was read there and

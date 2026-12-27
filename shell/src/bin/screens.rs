@@ -786,6 +786,31 @@ fn phone_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
     check("back closes the form", !p.get_adding() && ui.global::<Shell>().get_app_open());
     ctx.advance(500);
 
+    // the book of a new contact goes, and then this phone is chosen by hand:
+    // the next one starts there
+    p.invoke_form_start(0, "+39 333 555 0199".into());
+    p.set_form_book(p.get_form_books().row_data(1).unwrap());
+    st.borrow_mut().store.data.books[0].shown = false;
+    ctl_comm::push(ui, &st.borrow());
+    st.borrow_mut().store.data.books[0].shown = true;
+    ctl_comm::push(ui, &st.borrow());
+    check("without its book the form falls back to this phone", p.get_adding() && p.get_form_book().id.is_empty());
+    p.set_book_choosing(true);
+    ctx.advance(700);
+    let n = p.get_form_books().row_count() as f32;
+    press(ctx, w / 2.0, h - (84.0 + n * 64.0).min(h - 40.0) + 68.0 + 32.0);
+    check("a tap picks this phone", !p.get_book_choosing() && p.get_form_book().id.is_empty());
+    check("that is remembered", p.invoke_save_contact(0, "Fay".into()) && st.borrow().store.data.prefs.get("phone_book").is_some_and(String::is_empty));
+    p.set_adding(false);
+    {
+        let fay = id("Fay");
+        let mut s = st.borrow_mut();
+        s.store.remove_person(fay.into());
+        s.store.data.prefs.remove("phone_book");
+        ctl_comm::push(ui, &s);
+    }
+    ctx.advance(500);
+
     // delete: asks, then the contact goes
     sheet("Grace Hopper");
     ctx.advance(800);

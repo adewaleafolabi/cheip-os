@@ -977,6 +977,31 @@ fn removed_or_erased_during_the_sync() {
     assert!(p.titles().is_empty() && p.files.borrow().is_empty());
 }
 
+/// The calendar goes while its file is written, and whoever took it away did
+/// so before that: the file goes too
+#[test]
+fn a_file_written_after_its_calendar_went() {
+    for remove in [false, true] {
+        for again in [false, true] {
+            let (p, h) = synced();
+            h.set("b", &text("b", "Other", OLD));
+            *p.saving.borrow_mut() = Some(Box::new(move |p| {
+                let mut s = p.store.borrow_mut();
+                if remove {
+                    let _ = s.remove_account("a1");
+                } else {
+                    let _ = s.calendars_off("a1");
+                    s.data.accounts[0].cal = again;
+                }
+            }));
+            let o = p.sync(&h);
+            assert!(p.saving.borrow().is_none());
+            assert_eq!((o.error, o.next), (None, Pause::None));
+            assert!(p.files.borrow().is_empty(), "remove {remove} again {again}");
+        }
+    }
+}
+
 /// Calendar goes off during a sync, or off and on again: what that one says
 /// at its end is not true for the account as it is now
 #[test]

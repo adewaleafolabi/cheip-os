@@ -140,6 +140,11 @@ impl Opened {
         String::new()
     }
 
+    /// The person picked a place, this phone too
+    fn chosen(&mut self) {
+        self.fell = false;
+    }
+
     fn at(&self, r: &NumberRow) -> Option<(usize, &PhoneNumber)> {
         let i = usize::try_from(r.from).ok()?;
         Some((i, self.had.get(i)?))
@@ -909,6 +914,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     p.on_form_start(with!(ui, st, |ui, s, id, number| {
         start_form(&ui, &s.store, id, &number);
     }));
+    ui.global::<FormBook>().on_chosen(|| OPENED.with(|o| o.borrow_mut().chosen()));
     p.on_form_add(with!(ui, st, |ui, _s| {
         let mut rows: Vec<NumberRow> = ui.global::<Phone>().get_form_nums().iter().collect();
         // a new row gets the next kind not used yet: home after mobile, then work
@@ -1760,6 +1766,12 @@ mod tests {
         assert!(matches!(save_form(&mut s, &o, 0, "Dan", &rows(&["4"]), "+39", &to), Saved::Yes(_)));
         s.data.books[2].shown = true;
         assert_eq!(new_place(&s.data), one[2]);
+        // chosen by hand after that, this phone is a choice too
+        let mut o = Opened::default();
+        o.still("a7/b7", &books(&s.data));
+        o.chosen();
+        assert!(matches!(save_form(&mut s, &o, 0, "Fay", &rows(&["6"]), "+39", ""), Saved::Yes(_)));
+        assert_eq!(new_place(&s.data), "");
         // another one chosen after that is a choice
         assert!(matches!(save_form(&mut s, &o, 0, "Eve", &rows(&["5"]), "+39", &one[1]), Saved::Yes(_)));
         assert_eq!(new_place(&s.data), one[1]);

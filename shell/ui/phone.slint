@@ -3,6 +3,12 @@ import { Theme } from "theme.slint";
 import { Phone, Sys, Shell, ContactRow, NumberRow, ContactLabel } from "data.slint";
 import { Icon, Icons, StatusBar, RoundButton, Card, Title, Avatar, Field, NavBar, Fab, EmptyState, AppGear, PillButton, BottomSheet } from "components.slint";
 
+// The picker "Saved in" of the contact form
+export global FormBook {
+    // the person picked `Phone.form-book`: it did not get there by itself
+    callback chosen();
+}
+
 // Tasto del tastierino: pillola tonale che si fa piu squadrata quando premuta.
 // A long press sends `long-pressed` (0 gives +)
 component Key inherits Rectangle {
@@ -641,7 +647,7 @@ export component PhoneApp inherits Rectangle {
                         if c.account != "": Text { text: c.account; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; overflow: elide; }
                     }
                     if parent.on: Icon { x: parent.width - 38px; d: Icons.check; size: 22px; tint: Theme.primary; }
-                    ca := TouchArea { clicked => { Phone.form-book = c; Phone.book-choosing = false; } }
+                    ca := TouchArea { clicked => { Phone.form-book = c; FormBook.chosen(); Phone.book-choosing = false; } }
                 }
             }
         }

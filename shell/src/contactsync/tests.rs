@@ -1,7 +1,7 @@
 use super::*;
 use crate::calcache::Item;
 use crate::dav::Resp;
-use crate::store::{Account, AddressBook, Data, PhoneNumber};
+use crate::store::{AddressBook, Data, PhoneNumber};
 use crate::vcard::{Edit, Wanted};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -929,6 +929,118 @@ fn a_put_nobody_saw_arrive() {
     assert_eq!((h.count("put"), p.find("Ada L.").1), (0, shown("Ada L.", &["56"])));
 }
 
+/// The server said that it has the edit, and nobody could look. What the
+/// edit was made on is there only when somebody put it back
+#[test]
+fn a_put_back_after_a_put_nobody_saw() {
+    let unseen = |numbers: &[&str]| {
+        let (p, h) = Phone::with_ada();
+        h.shy.set(true);
+        p.edit("Ada", "Ada L.", numbers);
+        h.fail("props", Fault::None);
+        h.fail("props", Fault::Status(507));
+        assert_eq!((p.sync(&h).toasts.len(), h.count("put"), p.queue().len()), (0, 1, 1));
+        (p, h)
+    };
+    for more in [false, true] {
+        let (p, h) = unseen(&["1"]);
+        if more {
+            p.edit("Ada L.", "Ada M.", &["1"]);
+        }
+        h.card("ada", "Ada", &["1"]);
+        let name = if more { "Ada M." } else { "Ada L." };
+        assert_eq!(p.sync(&h).toasts, [CHANGED.replace("Ada L.", name)]);
+        assert_eq!((h.count("put"), h.all()), (0, vec![shown("Ada", &["1"])]));
+        p.well(&h);
+    }
+    // the server writes the numbers with their country: that is the edit
+    for more in [false, true] {
+        let (p, h) = unseen(&["333 1234567"]);
+        h.card("ada", "Ada L.", &["+39 333 1234567"]);
+        if more {
+            p.edit("Ada L.", "Ada M.", &["333 1234567", "2"]);
+        }
+        p.well(&h);
+        let want = if more { shown("Ada M.", &["+39 333 1234567", "2"]) } else { shown("Ada L.", &["+39 333 1234567"]) };
+        assert_eq!((h.count("put"), h.all()), (usize::from(more), vec![want]));
+    }
+    // another number is somebody's change
+    let (p, h) = unseen(&["333 1234567"]);
+    h.card("ada", "Ada L.", &["333 7654321"]);
+    assert_eq!((p.sync(&h).toasts, h.count("put")), (vec![CHANGED.to_string()], 0));
+}
+
+/// A desk whose phone can stop
+struct Stops<'a>(&'a Phone, &'a Cell<bool>);
+
+impl Desk for Stops<'_> {
+    fn with<R: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> R + Send + 'static) -> Option<R> {
+        if self.1.get() { None } else { self.0.with(f) }
+    }
+    fn go_on(&self) -> bool {
+        !self.1.get()
+    }
+    fn load(&self, _: &str) -> Option<Vec<Item>> {
+        None
+    }
+    fn save(&self, _: &str, _: &[Item]) -> bool {
+        false
+    }
+    fn forget(&self, _: &[String]) {}
+    fn show(&self) {}
+}
+
+#[test]
+fn a_new_one_answered_before_the_phone_stopped() {
+    // it says "done" and keeps nothing, and the phone stops while it looks
+    let stop = Cell::new(false);
+    let (p, h) = Phone::with_ada();
+    p.add("Bea", "2");
+    h.fail("put", Fault::Status(201));
+    h.then("props", |_| stop.set(true));
+    run_guarded(&h, &Stops(&p, &stop), "a1", 5000);
+    assert!(stop.get());
+    let o = p.sync(&h);
+    assert_eq!((h.count("put"), o.toasts), (0, vec!["“Bea” could not be saved to home. It is kept on this phone.".to_string()]));
+    assert!(p.own("Bea"));
+    p.well(&h);
+}
+
+#[test]
+fn a_new_one_the_list_does_not_name() {
+    // the server has it at our address, and its list of changes leaves it out
+    let quiet = || {
+        let (p, h) = Phone::with_ada();
+        h.shy.set(true);
+        let id = p.add("Bea", "2");
+        h.then("put", |h| drop(h.log.borrow_mut().pop()));
+        h.fail("props", Fault::Status(500));
+        assert_eq!((p.sync(&h).toasts.len(), h.count("put"), p.queue().len()), (0, 1, 1));
+        (p, h, id)
+    };
+    let (p, h, id) = quiet();
+    p.well(&h);
+    assert_eq!((h.count("put"), h.all().len(), p.find("Bea").0, p.own("Bea")), (0, 2, id, false));
+    // edited since: that goes up as an edit
+    let (p, h, id) = quiet();
+    p.edit("Bea", "Bea B.", &["2"]);
+    p.well(&h);
+    assert_eq!((h.count("put"), h.all().len(), p.find("Bea B.").0), (1, 2, id));
+    // it is there, but cannot be read: it is not the phone's own again
+    let (p, h, _) = quiet();
+    h.fail("get", Fault::TooBig);
+    let o = p.sync(&h);
+    assert_eq!((o.toasts, o.error, o.next), (vec!["The server does not take “Bea” yet. It is kept on this phone and tried again.".to_string()], None, Pause::Short));
+    assert_eq!((h.count("put"), p.queue().len(), p.own("Bea")), (0, 1, false));
+    p.well(&h);
+    // no answer says nothing about it
+    let (p, h, _) = quiet();
+    h.fail("props", Fault::Status(500));
+    p.sync(&h);
+    assert_eq!((h.count("put"), p.queue().len(), p.own("Bea")), (0, 1, false));
+    p.well(&h);
+}
+
 #[test]
 fn another_number_is_not_another_writing() {
     let (p, h) = Phone::with_ada();
@@ -1093,6 +1205,57 @@ fn a_panic_keeps_what_was_told() {
     p.edit("Ada", "Ada L.", &["1"]);
     let o = run_guarded(&Late(&h), &p, "a1", 5000);
     assert_eq!((o.toasts, o.next), (vec![CHANGED.to_string()], Pause::Failed));
+}
+
+/// Contacts goes off during a sync, or off and on again: what that one finds
+/// and says is not for the account as it is now
+#[test]
+fn switched_off_during_the_sync() {
+    let off = |p: &Phone, again: bool| {
+        let mut s = p.store.borrow_mut();
+        s.contacts_off("a1");
+        if again {
+            s.data.accounts[0].contacts = true;
+            s.set_books("a1", &[RemoteCal { href: format!("{HOST}/card/home/"), name: "home".into(), writable: true, ..Default::default() }]);
+        }
+    };
+    for again in [false, true] {
+        for down in [false, true] {
+            for kind in ["list", "delta", "cards", "get"] {
+                let why = format!("again {again} down {down} {kind}");
+                let (p, h) = Phone::with_ada();
+                h.card("bea", "Bea", &["2"]);
+                p.edit("Ada", "Ada L.", &["1"]);
+                h.then(kind, |_| off(&p, again));
+                if down {
+                    h.fail(kind, Fault::Status(503));
+                }
+                let o = p.sync(&h);
+                assert!(h.during.borrow().is_empty(), "{why}");
+                assert_eq!((p.account().card_sync, p.account().card_error.as_str()), (0, ""), "{why}");
+                assert_eq!((o.error, o.next), (None, Pause::None), "nothing holds back the first sync: {why}");
+                assert!(p.names().is_empty(), "{why}");
+                assert_eq!(p.store.borrow().data.books.len(), usize::from(again), "{why}");
+                if again {
+                    p.well(&h);
+                    assert_eq!((p.names().len(), p.account().card_sync), (2, p.now.get()), "{why}");
+                }
+            }
+        }
+    }
+}
+
+/// ...and when it stopped on something nobody thought of
+#[test]
+fn a_panic_after_contacts_went_off() {
+    let (p, h) = Phone::with_ada();
+    h.then("delta", |_| {
+        p.store.borrow_mut().contacts_off("a1");
+        p.store.borrow_mut().data.accounts[0].contacts = true;
+        panic!("as a test");
+    });
+    let o = run_guarded(&h, &p, "a1", 5000);
+    assert_eq!((o.error, o.next, p.account().card_error.as_str()), (None, Pause::None, ""));
 }
 
 // ---- the list of books ----
