@@ -1,6 +1,7 @@
 use super::*;
 use crate::calcache::Item;
 use crate::dav::Resp;
+use crate::drafts::tests::STOP;
 use crate::store::{AddressBook, Data, PhoneNumber};
 use crate::vcard::{Edit, Wanted};
 use std::cell::{Cell, RefCell};
@@ -92,6 +93,8 @@ struct Server<'a> {
     /// its lists have a card in another version (3.0 for a 4.0 one), where a
     /// `\:` of the card reads differently
     converts: Cell<bool>,
+    /// its lists have an etag, and no text that can be read
+    blank: Cell<bool>,
     /// gives new cards a UID of its own
     renames: Cell<bool>,
     /// the books listed; empty: just "home"
@@ -196,7 +199,7 @@ impl<'a> Server<'a> {
                 ok(asked
                     .map(|p| match self.items.borrow().get(&p.replace("%2E", ".")) {
                         Some((e, raw)) => {
-                            let raw = if self.converts.get() { raw.replace("\\:", "\\\\:") } else { raw.clone() };
+                            let raw = if self.blank.get() { "?".into() } else if self.converts.get() { raw.replace("\\:", "\\\\:") } else { raw.clone() };
                             prop(p, format!("<d:getetag>{e}</d:getetag><c:address-data>{raw}</c:address-data>"))
                         }
                         None => gone(p),
@@ -361,18 +364,21 @@ fn edit_keeps_a_new_email() {
     assert_eq!(put.header("Content-Type"), "text/vcard; charset=utf-8");
 }
 
+/// A phone and a server whose lists read differently from its cards
+fn with_odd_ada<'a>() -> (Phone, Server<'a>) {
+    let (p, h) = (Phone::new(), Server::default());
+    h.converts.set(true);
+    h.set(&path("ada"), &text("ada", r"Ada\: B", &["1", r"2\:3"]));
+    p.sync(&h);
+    assert_eq!(p.names(), [r"Ada\: B"]);
+    (p, h)
+}
+
 /// Nextcloud: a list can read differently from the card itself. With the same
 /// etag it is the same card, and nobody changed it
 #[test]
 fn a_card_that_reads_differently_in_a_list() {
-    let start = || {
-        let (p, h) = (Phone::new(), Server::default());
-        h.converts.set(true);
-        h.set(&path("ada"), &text("ada", r"Ada\: B", &["1", r"2\:3"]));
-        p.sync(&h);
-        assert_eq!(p.names(), [r"Ada\: B"]);
-        (p, h)
-    };
+    let start = with_odd_ada;
     let quiet = |p: &Phone, h: &Server| {
         let o = p.sync(h);
         assert_eq!((o.toasts, o.error, p.queue()), (vec![], None, vec![]));
@@ -409,6 +415,88 @@ fn a_card_that_reads_differently_in_a_list() {
     p.edit(r"Ada\: B", "Bea", &["1"]);
     let o = p.sync(&h);
     assert_eq!((o.toasts, h.count("put")), (told, 0));
+}
+
+/// The phone stops after each file that is written while such a card is
+/// changed: what the person did still goes up
+#[test]
+fn a_stop_while_a_card_reads_differently() {
+    let dir = std::env::temp_dir().join(format!("cheip-reads-{}", std::process::id()));
+    for delete in [false, true] {
+        for files in 0..12 {
+            let _ = std::fs::remove_dir_all(&dir);
+            let (p, h) = with_odd_ada();
+            p.store.borrow_mut().path = Some(dir.join("data.json"));
+            if delete {
+                p.delete(r"Ada\: B");
+            } else {
+                p.edit(r"Ada\: B", "Bea", &["1", r"2\:3"]);
+            }
+            assert!(p.store.borrow().save_all());
+            STOP.with(|s| s.set(Some(files)));
+            let first = p.sync(&h).toasts;
+            STOP.with(|s| s.set(None));
+            *p.store.borrow_mut() = Store::open(dir.clone());
+            let o = p.sync(&h);
+            assert_eq!((first, o.toasts, o.error, p.queue()), (vec![], vec![], None, vec![]), "delete {delete}, stopped after {files} files");
+            let names: Vec<String> = h.all().into_iter().map(|s| s.name).collect();
+            assert_eq!((names, p.names().len()), if delete { (vec![], 0) } else { (vec!["Bea".to_string()], 1) }, "delete {delete}, stopped after {files} files");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The list gave a new etag, but its text could not be read: the phone has
+/// that etag and still shows the version before, so it proves nothing
+#[test]
+fn an_etag_without_its_card_proves_nothing() {
+    for delete in [false, true] {
+        for lost in [false, true] {
+            let (p, h) = Phone::with_ada();
+            h.card("ada", "Ada King", &["1"]);
+            if lost {
+                // a text that is no card
+                h.blank.set(true);
+            } else {
+                h.fail("cards", Fault::TooBig);
+            }
+            assert_eq!(p.sync(&h).error, None);
+            h.blank.set(false);
+            let etag = h.items.borrow()[&path("ada")].0.clone();
+            assert_eq!((p.names(), p.store.borrow().cards.contacts[0].etag.clone()), (vec!["Ada".to_string()], etag));
+            // also after a restart
+            let file = p.store.borrow().cards_text().unwrap();
+            p.store.borrow_mut().settle_cards(Some(&file));
+            if delete {
+                p.delete("Ada");
+            } else {
+                p.edit("Ada", "Ada L.", &["1"]);
+            }
+            let told = CHANGED.replace("Ada L.", if delete { "Ada" } else { "Ada L." });
+            assert_eq!((p.sync(&h).toasts, h.count("put") + h.count("delete")), (vec![told], 0));
+            assert_eq!((h.all(), p.names()), (vec![shown("Ada King", &["1"])], vec!["Ada King".to_string()]));
+            p.well(&h);
+        }
+    }
+}
+
+/// Reading it another way is not a clash: a real one after it has its own try
+#[test]
+fn a_clash_after_a_card_reads_differently() {
+    let (p, h) = with_odd_ada();
+    p.edit(r"Ada\: B", "Bea", &["1", r"2\:3"]);
+    h.fail("put", Fault::Status(412));
+    let o = p.sync(&h);
+    assert_eq!((o.toasts, o.error, p.queue(), h.count("put")), (vec![], None, vec![], 2));
+    assert_eq!(h.all()[0].name, "Bea");
+    // somebody deletes it after the second look
+    let (p, h) = with_odd_ada();
+    p.edit(r"Ada\: B", "Bea", &["1", r"2\:3"]);
+    h.then("get", |_| {});
+    h.then("get", |h| h.drop_card(&path("ada")));
+    h.fail("put", Fault::Status(404));
+    let o = p.sync(&h);
+    assert_eq!((o.toasts, h.count("put"), p.names()), (vec!["“Bea” was deleted on the server.".to_string()], 1, vec![]));
 }
 
 #[test]

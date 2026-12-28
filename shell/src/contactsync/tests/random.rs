@@ -6,7 +6,6 @@
 //! can be lost or doubled unseen.
 
 use super::*;
-use crate::drafts::tests::STOP;
 use std::path::PathBuf;
 
 struct Rng(u64);
@@ -71,8 +70,18 @@ impl Desk for World {
             }
         };
         if self.life.get() != 0 {
+            let made_on = |s: &Store| s.data.card_changes.iter().map(|c| (c.seq, c.before.clone())).collect::<BTreeMap<_, _>>();
+            let had = made_on(&self.store.borrow());
             let r = f(&mut self.store.borrow_mut());
-            between();
+            // a change that is one of another version now: with half of that
+            // in the files it would look like somebody else's
+            let moved = made_on(&self.store.borrow()).iter().any(|(k, v)| had.get(k).is_some_and(|h| h != v));
+            if moved && self.server.converts.get() && !self.calm.get() && self.below(2) == 0 {
+                self.dead.set(true);
+                STOP.with(|s| s.set(Some(self.below(3))));
+            } else {
+                between();
+            }
             return Some(r);
         }
         // the phone stops: before this step, before its files are written,
@@ -168,6 +177,7 @@ impl World {
         server.twins.set(seed % 6 == 0);
         server.shy.set(seed % 4 == 1);
         server.tidy.set(seed % 8 == 1);
+        server.converts.set(seed % 5 < 2);
         let mut r = Rng(seed * 7919 + 1);
         (0..5).for_each(|_| {
             r.below(9);
@@ -264,6 +274,13 @@ impl World {
         s.save();
     }
 
+    /// Another app writes a name that such a server gives differently in its
+    /// lists
+    fn odd(&self, raw: &str) -> String {
+        let odd = |l: &str| self.server.converts.get() && l.starts_with("FN:") && !l.contains(r"\:");
+        raw.split_inclusive("\r\n").map(|l| if odd(l) { l.replace("\r\n", "\\: x\r\n") } else { l.into() }).collect()
+    }
+
     fn on_the_server(&self, at: Option<&str>) {
         let pick = self.below(self.server.items.borrow().len());
         let card = self.server.items.borrow().iter().enumerate().find(|(i, (p, _))| at.map_or(*i == pick, |a| a == *p)).map(|x| x.1).map(|(p, (_, raw))| (p.clone(), raw.clone()));
@@ -271,7 +288,7 @@ impl World {
         let Some((path, raw)) = card.filter(|_| what > 0) else {
             let n = self.next();
             let raw = text(&format!("s{n}"), &format!("S{n} v0"), &[&self.number(), &self.number()]);
-            self.server.set(&path(&format!("s{n}")), &raw);
+            self.server.set(&path(&format!("s{n}")), &self.odd(&raw));
             return;
         };
         let had = vcard::read(&raw).unwrap().1;
@@ -292,11 +309,16 @@ impl World {
                 let note = format!("X-LAST:{}", self.next());
                 let rest: String = raw.split_inclusive('\n').filter(|l| !l.starts_with("X-LAST")).collect();
                 self.server.set(&path, &rest.replace("END:VCARD", &format!("{note}\r\nEND:VCARD")));
+                // a card that reads differently in a list: with another
+                // etag the phone cannot know that this is all
+                if raw.contains(r"\:") {
+                    self.back.borrow_mut().insert(t.clone());
+                }
                 self.notes.borrow_mut().insert(t, note);
             }
             _ => {
                 let e = self.change(&had);
-                self.server.set(&path, &vcard::patch(&raw, &had, &e).unwrap());
+                self.server.set(&path, &self.odd(&vcard::patch(&raw, &had, &e).unwrap()));
                 self.typed.borrow_mut().remove(&t);
                 self.back.borrow_mut().insert(t);
             }
@@ -339,7 +361,8 @@ impl World {
         let phone: BTreeMap<String, Copyless> = s.cards.contacts.iter().map(|c| (c.href[HOST.len()..].to_string(), (c.etag.clone(), Shown { name: c.name.clone(), numbers: c.numbers.clone() }))).collect();
         let items = self.server.items.borrow();
         let server: BTreeMap<String, Copyless> = items.iter().map(|(p, (e, raw))| (p.clone(), (e.clone(), vcard::read(raw).unwrap().1))).collect();
-        assert_eq!(phone, server, "{step}");
+        let plain = |m: BTreeMap<String, Copyless>| -> BTreeMap<String, Copyless> { m.into_iter().map(|(p, (e, s))| (p, (e, Shown { name: plain(&s.name), ..s }))).collect() };
+        assert_eq!(plain(phone), plain(server), "{step}");
 
         let people: BTreeMap<String, Shown> = s.people().map(|p| (tag(p.name), Shown { name: p.name.into(), numbers: p.numbers.to_vec() })).collect();
         let (deleted, back, toasts) = (self.deleted.borrow(), self.back.borrow(), self.toasts.borrow());
@@ -356,13 +379,23 @@ impl World {
             let told = toasts.iter().any(|x| x.contains(&format!("“{t} ")));
             assert!(people.get(t).is_some_and(|s| tidy(s) == tidy(want)) || told, "{step}: {t} should be {want:?}, is {:?}", people.get(t));
         }
+        // that somebody else changed it is only said when somebody did
+        for x in toasts.iter().filter(|x| x.contains("was changed on the server")) {
+            assert!(back.iter().any(|t| x.contains(&format!("“{t} "))), "{step}: {x}");
+        }
         // and no edit took away what the phone does not show
         for (_, raw) in items.values() {
             let t = tag(&vcard::read(raw).unwrap().1.name);
             assert!(self.notes.borrow().get(&t).is_none_or(|n| raw.contains(n.as_str())), "{step}: the note of {t}");
             assert!(!t.starts_with('S') || raw.contains("X-NOTE:keep me"));
+            assert!(!raw.contains(r"\\:"), "{step}: a list's way of writing went up: {raw}");
         }
     }
+}
+
+/// As the card itself and the list both read
+fn plain(name: &str) -> String {
+    name.replace('\\', "")
 }
 
 type Copyless = (String, Shown);
@@ -370,6 +403,7 @@ type Copyless = (String, Shown);
 /// Some servers write numbers in their own way
 fn tidy(s: &Shown) -> Shown {
     let mut s = s.clone();
+    s.name = plain(&s.name);
     s.numbers.iter_mut().for_each(|n| n.number.retain(|c| c != ' '));
     s
 }

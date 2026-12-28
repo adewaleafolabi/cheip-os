@@ -62,6 +62,9 @@ enum Step {
     Again,
     /// The new contact is there: what is left of the change is an edit
     Edit,
+    /// It is the card the phone has, read in another way: once more with the
+    /// change made on what was read. That is no clash, one can still come
+    Reread,
     /// It did not work this time, the change waits
     Keep(DavError),
 }
@@ -424,7 +427,7 @@ impl<D: Desk> Run<'_, D> {
 
     /// One change, with at most one more try when the card changes under it
     fn send(&mut self, seq: i64) -> Result<(), End> {
-        let mut second = false;
+        let (mut second, mut reread) = (false, false);
         loop {
             self.check()?;
             let job = match self.start(seq)? {
@@ -444,11 +447,12 @@ impl<D: Desk> Run<'_, D> {
                 }
                 Some(Start::Send(job)) => *job,
             };
-            let step = if job.c.is_new { self.send_new(&job)? } else { self.send_known(&job, second)? };
+            let step = if job.c.is_new { self.send_new(&job)? } else { self.send_known(&job, second, reread)? };
             match step {
                 Step::End => return Ok(()),
                 Step::Keep(e) => return self.trouble(e),
                 Step::Edit => {}
+                Step::Reread => reread = true,
                 Step::Again if second => return self.settle(move |s| stuck(s, seq).into_iter().collect()).map(|_| ()),
                 Step::Again => second = true,
             }
@@ -611,15 +615,16 @@ impl<D: Desk> Run<'_, D> {
         self.save(
             move |s| {
                 let same = s.card_reads(seq, &etag, &now);
-                (same, if same { Changed::Both } else { Changed::Nothing })
+                (same, if same { Changed::Data } else { Changed::Nothing })
             },
             |_, r| same = r,
         )?;
         Ok(same)
     }
 
-    /// An edit or a delete. `second`: the last try
-    fn send_known(&mut self, job: &Job, second: bool) -> Result<Step, End> {
+    /// An edit or a delete. `second`: the last try. `reread`: `Step::Reread`
+    /// was given before, and is not given again
+    fn send_known(&mut self, job: &Job, second: bool, reread: bool) -> Result<Step, End> {
         let c = &job.c;
         let seq = c.seq;
         let (etag, raw) = match caldav::read_card(&self.http, &job.book, &c.href) {
@@ -636,8 +641,8 @@ impl<D: Desk> Run<'_, D> {
         };
         let Some((_, now)) = vcard::read(&raw) else { return self.give_up(job, Why::Refused, None) };
         let Some(edit) = c.edit_for(&now) else {
-            if !second && self.same_card(seq, &etag, &now)? {
-                return Ok(Step::Again);
+            if !reread && self.same_card(seq, &etag, &now)? {
+                return Ok(Step::Reread);
             }
             return self.give_up(job, Why::Changed, Some((etag, raw)));
         };

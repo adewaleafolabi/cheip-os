@@ -711,6 +711,7 @@ impl Store {
             at.insert(href.into(), i);
         }
         c.etag = etag.into();
+        c.unread = card.is_none();
         if let Some((uid, shown)) = card {
             c.uid = uid;
             c.server = None;
@@ -785,15 +786,19 @@ impl Store {
     /// the same card all the same: Nextcloud gives a 4.0 card in a list as
     /// its own 3.0, where some odd texts come out differently. Then the
     /// change is made on `now`, and what the person did not touch is as it
-    /// is there. False, and nothing changed: it is another card, or a weak
-    /// etag, that does not promise the same text. The caller saves
-    /// cards.json, then data.json
+    /// is there. False, and nothing changed: it is another card, or the etag
+    /// does not prove that it is not: a weak one does not promise the same
+    /// text, and an `unread` one is of a card the phone never saw.
+    ///
+    /// `server` stays as the list gave it: a refused change shows that
+    /// again, and the step is in one file, so a stop cannot leave half of
+    /// it. The caller saves data.json
     pub fn card_reads(&mut self, seq: i64, etag: &str, now: &Shown) -> bool {
         let Some(ch) = self.data.card_changes.iter_mut().find(|c| c.seq == seq && !c.answered) else { return false };
         let Some(c) = self.cards.contacts.iter_mut().find(|c| c.id == ch.contact) else { return false };
         let had = c.server.clone().unwrap_or_else(|| c.shown());
         let weak = c.etag.is_empty() || c.etag.starts_with("W/") || etag.starts_with("W/");
-        if weak || bare_etag(&c.etag) != bare_etag(etag) || had.numbers.len() != now.numbers.len() {
+        if weak || c.unread || bare_etag(&c.etag) != bare_etag(etag) || had.numbers.len() != now.numbers.len() {
             return false;
         }
         let Some(mut e) = ch.edit_for(&had) else { return false };
@@ -814,7 +819,6 @@ impl Store {
             ch.after = e;
         }
         ch.before = now.clone();
-        c.server = Some(now.clone());
         c.lay_over(ch);
         true
     }
@@ -851,6 +855,7 @@ impl Store {
         });
         let c = &mut self.cards.contacts[at];
         c.etag = etag.into();
+        c.unread = false;
         c.unseen |= ch.unseen;
         c.server = None;
         c.deleted = false;

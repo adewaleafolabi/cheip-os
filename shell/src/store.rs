@@ -288,6 +288,10 @@ pub struct BookContact {
     /// servers keep a new card under an address of their own
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unseen: bool,
+    /// The card with this `etag` could not be read: name and numbers are of
+    /// an older version, or none
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// The contacts of all address books. Not in `Data`: that is written at
