@@ -89,6 +89,9 @@ struct Server<'a> {
     odd: Cell<bool>,
     /// takes a second card with the same UID
     twins: Cell<bool>,
+    /// its lists have a card in another version (3.0 for a 4.0 one), where a
+    /// `\:` of the card reads differently
+    converts: Cell<bool>,
     /// gives new cards a UID of its own
     renames: Cell<bool>,
     /// the books listed; empty: just "home"
@@ -192,7 +195,10 @@ impl<'a> Server<'a> {
                 let asked = c.body.split("<d:href>").skip(1).map(|p| p.split("</d:href>").next().unwrap());
                 ok(asked
                     .map(|p| match self.items.borrow().get(&p.replace("%2E", ".")) {
-                        Some((e, raw)) => prop(p, format!("<d:getetag>{e}</d:getetag><c:address-data>{raw}</c:address-data>")),
+                        Some((e, raw)) => {
+                            let raw = if self.converts.get() { raw.replace("\\:", "\\\\:") } else { raw.clone() };
+                            prop(p, format!("<d:getetag>{e}</d:getetag><c:address-data>{raw}</c:address-data>"))
+                        }
                         None => gone(p),
                     })
                     .collect())
@@ -353,6 +359,56 @@ fn edit_keeps_a_new_email() {
     assert_eq!(h.raw("ada").unwrap(), raw.replace("END:VCARD", "TEL;TYPE=CELL:2\r\nEND:VCARD"));
     let put = h.calls.borrow().iter().find(|c| c.kind() == "put").unwrap().clone();
     assert_eq!(put.header("Content-Type"), "text/vcard; charset=utf-8");
+}
+
+/// Nextcloud: a list can read differently from the card itself. With the same
+/// etag it is the same card, and nobody changed it
+#[test]
+fn a_card_that_reads_differently_in_a_list() {
+    let start = || {
+        let (p, h) = (Phone::new(), Server::default());
+        h.converts.set(true);
+        h.set(&path("ada"), &text("ada", r"Ada\: B", &["1", r"2\:3"]));
+        p.sync(&h);
+        assert_eq!(p.names(), [r"Ada\: B"]);
+        (p, h)
+    };
+    let quiet = |p: &Phone, h: &Server| {
+        let o = p.sync(h);
+        assert_eq!((o.toasts, o.error, p.queue()), (vec![], None, vec![]));
+    };
+    // only what the person changed is another line
+    let (p, h) = start();
+    let raw = h.raw("ada").unwrap();
+    p.edit(r"Ada\: B", r"Ada\: B", &["1", r"2\:3", "4"]);
+    quiet(&p, &h);
+    assert_eq!(h.raw("ada").unwrap(), raw.replace("END:VCARD", "TEL;TYPE=CELL:4\r\nEND:VCARD"));
+    quiet(&p, &h);
+    assert_eq!(h.count("put"), 0);
+    let (p, h) = start();
+    p.edit(r"Ada\: B", "Bea", &["1", r"2\:3", "5"]);
+    quiet(&p, &h);
+    let raw = h.raw("ada").unwrap();
+    assert!(raw.contains("FN:Bea\r\n") && raw.contains("CELL:2\\:3\r\n") && raw.contains("CELL:5\r\n"), "{raw}");
+    let (p, h) = start();
+    p.delete(r"Ada\: B");
+    quiet(&p, &h);
+    assert_eq!((h.all(), p.names()), (vec![], vec![]));
+    // a new etag: somebody did change it
+    let (p, h) = start();
+    p.edit(r"Ada\: B", "Bea", &["1"]);
+    h.set(&path("ada"), &text("ada", r"Ada\: C", &["1"]));
+    let o = p.sync(&h);
+    let told = vec!["“Bea” was changed on the server. The server copy is kept.".to_string()];
+    assert_eq!((o.toasts, h.count("put")), (told.clone(), 0));
+    // a weak one says nothing about that
+    let (p, h) = start();
+    h.items.borrow_mut().get_mut(&path("ada")).unwrap().0 = "W/\"1\"".into();
+    p.store.borrow_mut().compare_all(BOOK);
+    p.sync(&h);
+    p.edit(r"Ada\: B", "Bea", &["1"]);
+    let o = p.sync(&h);
+    assert_eq!((o.toasts, h.count("put")), (told, 0));
 }
 
 #[test]

@@ -8,7 +8,7 @@
 //! first (`save_all`, `drafts`): when the phone stops in between,
 //! `settle_cards` finds the contact in both, never in none.
 
-use crate::caldav::{RemoteCal, SyncOut};
+use crate::caldav::{bare_etag, RemoteCal, SyncOut};
 use crate::drafts::Changed;
 use crate::store::{number_key, same_number, AddressBook, BookContact, CardChange, Contact, Person, PhoneNumber, Sent, Store};
 use crate::vcard::{self, Edit, Shown, Wanted};
@@ -778,6 +778,45 @@ impl Store {
         c.answered = true;
         c.sent.drain(..c.sent.len().saturating_sub(1));
         c.places.drain(..c.places.len().saturating_sub(1));
+    }
+
+    /// The card of the change `seq` is there with `etag`, and reads as `now`,
+    /// not as what the change was made on. With the etag the phone has it is
+    /// the same card all the same: Nextcloud gives a 4.0 card in a list as
+    /// its own 3.0, where some odd texts come out differently. Then the
+    /// change is made on `now`, and what the person did not touch is as it
+    /// is there. False, and nothing changed: it is another card, or a weak
+    /// etag, that does not promise the same text. The caller saves
+    /// cards.json, then data.json
+    pub fn card_reads(&mut self, seq: i64, etag: &str, now: &Shown) -> bool {
+        let Some(ch) = self.data.card_changes.iter_mut().find(|c| c.seq == seq && !c.answered) else { return false };
+        let Some(c) = self.cards.contacts.iter_mut().find(|c| c.id == ch.contact) else { return false };
+        let had = c.server.clone().unwrap_or_else(|| c.shown());
+        let weak = c.etag.is_empty() || c.etag.starts_with("W/") || etag.starts_with("W/");
+        if weak || bare_etag(&c.etag) != bare_etag(etag) || had.numbers.len() != now.numbers.len() {
+            return false;
+        }
+        let Some(mut e) = ch.edit_for(&had) else { return false };
+        if !ch.is_delete() {
+            if e.name == had.name {
+                e.name = now.name.clone();
+            }
+            for n in &mut e.numbers {
+                if let Some((h, k)) = n.from.and_then(|i| Some((had.numbers.get(i)?, now.numbers.get(i)?))) {
+                    if n.number == h.number {
+                        n.number = k.number.clone();
+                    }
+                    if n.label == h.label {
+                        n.label = k.label.clone();
+                    }
+                }
+            }
+            ch.after = e;
+        }
+        ch.before = now.clone();
+        c.server = Some(now.clone());
+        c.lay_over(ch);
+        true
     }
 
     /// The server has `got` now: what was sent, or what was read there and

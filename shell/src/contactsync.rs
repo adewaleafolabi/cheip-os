@@ -603,6 +603,21 @@ impl<D: Desk> Run<'_, D> {
         }
     }
 
+    /// Is it the card the phone has, only read in another way? Then the
+    /// change is one of `now` from here on
+    fn same_card(&mut self, seq: i64, etag: &str, now: &Shown) -> Result<bool, End> {
+        let (etag, now) = (etag.to_string(), now.clone());
+        let mut same = false;
+        self.save(
+            move |s| {
+                let same = s.card_reads(seq, &etag, &now);
+                (same, if same { Changed::Both } else { Changed::Nothing })
+            },
+            |_, r| same = r,
+        )?;
+        Ok(same)
+    }
+
     /// An edit or a delete. `second`: the last try
     fn send_known(&mut self, job: &Job, second: bool) -> Result<Step, End> {
         let c = &job.c;
@@ -620,7 +635,12 @@ impl<D: Desk> Run<'_, D> {
             Err(e) => return Ok(Step::Keep(e)),
         };
         let Some((_, now)) = vcard::read(&raw) else { return self.give_up(job, Why::Refused, None) };
-        let Some(edit) = c.edit_for(&now) else { return self.give_up(job, Why::Changed, Some((etag, raw))) };
+        let Some(edit) = c.edit_for(&now) else {
+            if !second && self.same_card(seq, &etag, &now)? {
+                return Ok(Step::Again);
+            }
+            return self.give_up(job, Why::Changed, Some((etag, raw)));
+        };
         let want = edit.shown();
         if !c.is_delete() && now == want {
             return self.done(job, etag, now);

@@ -704,7 +704,7 @@ fn stored(http: &dyn Http, url: &str) -> Result<Option<(String, String)>, DavErr
 
 /// The etag without what a web server in front adds when it packs the
 /// answer: `W/"x"` (nginx), `"x-gzip"` (Apache)
-fn bare_etag(etag: &str) -> &str {
+pub(crate) fn bare_etag(etag: &str) -> &str {
     let e = etag.trim().trim_start_matches("W/").trim_matches('"');
     e.strip_suffix("-gzip").unwrap_or(e)
 }
