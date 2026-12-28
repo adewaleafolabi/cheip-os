@@ -79,12 +79,15 @@ fn books(d: &Data) -> Vec<BookChoice> {
     std::iter::once(book(d, "")).chain(list).collect()
 }
 
+/// An address book's name for the person: the server may have none for it
+pub fn book_name(name: &str) -> String {
+    if name.trim().is_empty() { tr("Contacts") } else { name.into() }
+}
+
 /// An address book ("": this phone) as the person knows it
 fn book(d: &Data, id: &str) -> BookChoice {
     let Some(b) = d.books.iter().find(|b| b.id == id) else { return BookChoice { name: tr("On this phone").into(), ..Default::default() } };
-    // the server may have no name for it
-    let name = if b.name.trim().is_empty() { tr("Contacts") } else { b.name.clone() };
-    BookChoice { id: id.into(), name: name.into(), account: crate::calview::account_name(d, &b.account).into() }
+    BookChoice { id: id.into(), name: book_name(&b.name).into(), account: crate::calview::account_name(d, &b.account).into() }
 }
 
 /// The line in the sheet of a contact in this book. Empty without an
@@ -914,7 +917,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     p.on_form_start(with!(ui, st, |ui, s, id, number| {
         start_form(&ui, &s.store, id, &number);
     }));
-    ui.global::<FormBook>().on_chosen(|| OPENED.with(|o| o.borrow_mut().chosen()));
+    p.on_form_book_chosen(|| OPENED.with(|o| o.borrow_mut().chosen()));
     p.on_form_add(with!(ui, st, |ui, _s| {
         let mut rows: Vec<NumberRow> = ui.global::<Phone>().get_form_nums().iter().collect();
         // a new row gets the next kind not used yet: home after mobile, then work

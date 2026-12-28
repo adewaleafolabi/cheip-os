@@ -2071,15 +2071,14 @@ mod tests {
     #[test]
     fn the_password_stays_on_its_site() {
         let own = "https://dav.example.test/";
-        for (server, card_server, cal_host, card_host) in [
-            (own, "", "dav.example.test", "dav.example.test"),
-            (own, "https://cards.example.test/", "dav.example.test", "cards.example.test"),
-            ("https://caldav.icloud.com/", "https://contacts.icloud.com/", "caldav.icloud.com", "contacts.icloud.com"),
-            ("https://caldav.fastmail.com/", "", "caldav.fastmail.com", "carddav.fastmail.com"),
+        for (server, cal_host, card_host) in [
+            (own, "dav.example.test", "dav.example.test"),
+            ("https://caldav.icloud.com/", "caldav.icloud.com", "contacts.icloud.com"),
+            ("https://caldav.fastmail.com/", "caldav.fastmail.com", "carddav.fastmail.com"),
         ] {
             for (part, host) in [(Part::Calendar, cal_host), (Part::Contacts, card_host)] {
                 let mut s = Store::memory(Data::default());
-                let id = s.add_account(Account { server: server.into(), card_server: card_server.into(), ..both(&["x"]).remove(0) });
+                let id = s.add_account(Account { server: server.into(), ..both(&["x"]).remove(0) });
                 let job = Job { account: s.data.accounts[0].clone(), part, pass: "p".into() };
                 assert_eq!(job.turn(), (id, part));
                 let spy = Spy { http: job.http(), seen: Mutex::default() };
@@ -2094,8 +2093,8 @@ mod tests {
     #[test]
     fn a_check_asks_where_the_sync_does() {
         let own = "https://dav.example.test/";
-        for (card_server, host) in [(" https://cards.example.test/ ", "https://cards.example.test/"), ("  ", own), ("", own)] {
-            let a = Account { user: "ada".into(), server: own.into(), card_server: card_server.into(), contacts: true, ..Default::default() };
+        for (server, host) in [("https://caldav.fastmail.com/", "https://carddav.fastmail.com/"), (" dav.example.test ", own), (own, own)] {
+            let a = Account { user: "ada".into(), server: server.into(), contacts: true, ..Default::default() };
             let seen = RefCell::new(Vec::new());
             let r = look_at(&a, &[Part::Contacts], |_| true, |part, site| {
                 assert_eq!(part, Part::Contacts);

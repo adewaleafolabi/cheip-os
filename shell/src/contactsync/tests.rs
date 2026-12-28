@@ -1414,13 +1414,13 @@ fn the_books_are_found_first() {
     let o = p.sync(&h);
     assert_eq!((o.error.as_deref(), o.next), (Some("No contacts found at this address"), Pause::Failed));
     // on the address for contacts, when there is one
-    p.store.borrow_mut().data.accounts[0].card_server = "https://card.example.test".into();
+    p.store.borrow_mut().data.accounts[0].server = "https://caldav.fastmail.com/".into();
     struct Finds<'a, 'b>(&'a Server<'b>);
     impl Http for Finds<'_, '_> {
         fn send(&self, m: &str, u: &str, h: &[(&str, &str)], b: &str) -> Result<Resp, String> {
             let say = |p: &str| Ok(Resp { status: 207, body: format!(r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:response><d:href>/</d:href><d:propstat><d:prop>{p}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#), ..Default::default() });
             if b.contains("current-user-principal/") {
-                assert_eq!(u, "https://card.example.test/");
+                assert_eq!(u, "https://carddav.fastmail.com/");
                 return say("<d:current-user-principal><d:href>/me/</d:href></d:current-user-principal>");
             }
             if b.contains("addressbook-home-set") {
@@ -1432,7 +1432,7 @@ fn the_books_are_found_first() {
     h.card("ada", "Ada", &["1"]);
     let o = run_guarded(&Finds(&h), &p, "a1", 5000);
     assert_eq!((o.error, p.names()), (None, vec!["Ada".to_string()]));
-    assert_eq!((p.account().card_home.as_str(), p.account().home.as_str()), ("https://card.example.test/card/", ""));
+    assert_eq!((p.account().card_home.as_str(), p.account().home.as_str()), ("https://carddav.fastmail.com/card/", ""));
 }
 
 #[test]
@@ -1780,16 +1780,15 @@ fn the_providers_contacts_have_a_host_of_their_own() {
             Err("Connection Failed".into())
         }
     }
-    for (server, kept, first) in [
-        ("https://caldav.icloud.com/", "", "https://contacts.icloud.com/"),
-        ("https://caldav.fastmail.com/", "", "https://carddav.fastmail.com/"),
-        ("https://dav.example.test/x/", "", "https://dav.example.test/x/"),
-        ("https://dav.example.test/", "https://cards.example.test/", "https://cards.example.test/"),
+    for (server, first) in [
+        ("https://caldav.icloud.com/", "https://contacts.icloud.com/"),
+        ("https://caldav.fastmail.com/", "https://carddav.fastmail.com/"),
+        ("https://dav.example.test/x/", "https://dav.example.test/x/"),
     ] {
         let p = Phone::new();
         {
             let a = &mut p.store.borrow_mut().data.accounts[0];
-            (a.server, a.card_server, a.card_home) = (server.into(), kept.into(), String::new());
+            (a.server, a.card_home) = (server.into(), String::new());
         }
         let http = Ask(RefCell::default());
         run_guarded(&http, &p, "a1", 1);

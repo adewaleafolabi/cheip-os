@@ -127,7 +127,7 @@ pub struct Account {
     /// What went wrong the last time, empty when it worked
     pub error: String,
     /// The same for its contacts: they can be on another server
-    pub card_server: String,
+    /// (`accounts::card_url`)
     pub card_home: String,
     pub card_error: String,
     pub card_sync: i64,
@@ -138,6 +138,18 @@ pub struct Account {
     /// The same for Contacts
     #[serde(skip)]
     pub card_turn: u32,
+}
+
+impl Account {
+    /// `cal_turn` while Calendar is on
+    pub fn cal_now(&self) -> Option<u32> {
+        self.cal.then_some(self.cal_turn)
+    }
+
+    /// `card_turn` while Contacts is on
+    pub fn card_now(&self) -> Option<u32> {
+        self.contacts.then_some(self.card_turn)
+    }
 }
 
 /// A calendar of an account
@@ -718,8 +730,8 @@ pub fn number_key(s: &str) -> Option<(bool, String)> {
 pub struct Store {
     pub(crate) path: Option<PathBuf>,
     pub data: Data,
-    /// The contacts the accounts' servers have, in a file of their own
-    /// (`save_cards`). Changed only by the functions in `cards.rs`
+    /// The contacts the accounts' servers have, in a file of their own,
+    /// cards.json (`draft`). Changed only by the functions in `cards.rs`
     pub cards: Cards,
     /// Which state each file holds (`drafts`)
     pub(crate) files: crate::drafts::Files,
@@ -791,8 +803,8 @@ impl Store {
         st
     }
 
-    /// data.json: `save_cards` writes the accounts' contacts. When a sync has
-    /// changed those and not written them yet, they go first. False when
+    /// data.json: the accounts' contacts are in cards.json (`save_all`). When a
+    /// sync has changed those and not written them yet, they go first. False when
     /// data.json could not be written: the file is as it was
     pub fn save(&self) -> bool {
         self.draft(Changed::Data).write_each()
@@ -2070,6 +2082,20 @@ mod tests {
         assert_eq!(s.data.pending[1].seq, 10);
         let again: Data = serde_json::from_str(&serde_json::to_string(&s.data).unwrap()).unwrap();
         assert_eq!((again.accounts, again.account_cals, again.pending), (s.data.accounts, s.data.account_cals, s.data.pending));
+    }
+
+    #[test]
+    fn where_the_contacts_are_is_kept() {
+        // the address found, and not the one it was looked for at: a file
+        // that has a field for that loads the same
+        let text = r#"{"accounts":[{"id":"a1","user":"ada","server":"https://caldav.fastmail.com/","card_server":"","card_home":"https://carddav.fastmail.com/ada/","contacts":true}]}"#;
+        let d: Data = serde_json::from_str(text).unwrap();
+        assert_eq!((d.accounts[0].card_home.as_str(), d.accounts[0].contacts), ("https://carddav.fastmail.com/ada/", true));
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(!text.contains("card_server"));
+        let again: Data = serde_json::from_str(&text).unwrap();
+        assert_eq!(again.accounts, d.accounts);
+        assert_eq!(crate::accounts::card_url(&again.accounts[0]), "https://carddav.fastmail.com/");
     }
 
     #[test]

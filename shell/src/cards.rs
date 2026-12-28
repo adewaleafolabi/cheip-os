@@ -200,9 +200,9 @@ impl Store {
         serde_json::to_vec(&OnDisk { last_contact: self.data.last_contact, books, contacts: contacts.collect() }).ok()
     }
 
-    /// Writes cards.json. False when it could not be written: then do not
-    /// `save` either, or a contact on its way from one file to the other is
-    /// in none. What is in memory stays, and the next save tries again
+    /// cards.json alone. The shell has no use for it: what changes there
+    /// changes data.json as well, or is a step of the sync (`draft`)
+    #[cfg(test)]
     #[must_use]
     pub fn save_cards(&self) -> bool {
         self.draft(Changed::Cards).write()

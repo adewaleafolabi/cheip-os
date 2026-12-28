@@ -21,7 +21,7 @@
 //! it is written here before anything else is done. No interface code here.
 
 use crate::caldav::{self, Known, RemoteCal, SyncIn, SyncOut};
-use crate::calsync::{self, error_text, Allowed, Desk, End, Outcome, Pause, Upload, MISSING};
+use crate::calsync::{self, error_text, same_turn, Allowed, Desk, End, Outcome, Pause, Upload, MISSING};
 use crate::cards::alike;
 use crate::dav::{join, DavError, Http};
 use crate::drafts::{Changed, Draft};
@@ -110,9 +110,7 @@ struct Run<'a, D: Desk> {
 /// Writes `Account::card_error` and `card_sync`. A panic is an error of this
 /// account, and the others go on
 pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -> Outcome {
-    let id = account.to_string();
-    let turn = desk.with(move |s| s.data.accounts.iter().find(|a| a.id == id && a.contacts).map(|a| a.card_turn)).flatten();
-    let Some(turn) = turn else { return Outcome::default() };
+    let Some(turn) = calsync::turn_of(desk, account, Account::card_now) else { return Outcome::default() };
     // only the messages are shared with the part that stopped, each of a step
     // that is done: the store changes in whole steps, on another thread
     let mut toasts = Vec::new();
@@ -121,7 +119,7 @@ pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -
         let (id, text) = (account.to_string(), tr("Something in this account could not be read"));
         let e = text.clone();
         let draft = desk.with(move |s| {
-            same_turn(s, &id, turn)?.card_error = e;
+            same_turn(s, &id, Account::card_now, turn)?.card_error = e;
             Some(s.draft(Changed::Data))
         });
         let Some(draft) = draft.flatten() else { return Outcome::default() };
@@ -131,12 +129,6 @@ pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, at: i64) -
         Outcome { error: Some(text), next: Pause::Failed, ..Default::default() }
     });
     Outcome { toasts, ..out }
-}
-
-/// The account, when Contacts has been on since the sync began. Off, or off
-/// and on again: what that sync found is not for the account as it is now
-fn same_turn<'a>(s: &'a mut Store, id: &str, turn: u32) -> Option<&'a mut Account> {
-    s.data.accounts.iter_mut().find(|a| a.id == id && a.contacts && a.card_turn == turn)
 }
 
 /// `toasts` gets what the person has to know, `Outcome::toasts` stays empty
@@ -154,7 +146,7 @@ fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, turn: u32, at:
     };
     let (e, partial, id) = (error.clone(), r.partial, account.to_string());
     let done = desk.with(move |s| {
-        let a = same_turn(s, &id, turn)?;
+        let a = same_turn(s, &id, Account::card_now, turn)?;
         match e {
             Some(e) => a.card_error = e,
             None if partial => {}
@@ -286,7 +278,7 @@ impl<D: Desk> Run<'_, D> {
 
     fn with<R: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> R + Send + 'static) -> Result<R, End> {
         let (id, turn) = (self.account.to_string(), self.turn);
-        self.desk.with(move |s| same_turn(s, &id, turn).is_some().then(|| f(s))).flatten().ok_or(End::Quiet)
+        self.desk.with(move |s| same_turn(s, &id, Account::card_now, turn).is_some().then(|| f(s))).flatten().ok_or(End::Quiet)
     }
 
     /// A step, and the files as it leaves them, written before this gives
@@ -703,7 +695,7 @@ impl<D: Desk> Run<'_, D> {
                 let fetched = g.fetched.iter().map(|(h, e, raw)| (h.clone(), e.clone(), slim(raw))).collect();
                 let (of, id, g) = (account.to_string(), id.to_string(), SyncOut { fetched, index: g.index.clone(), removed: g.removed.clone(), ..Default::default() });
                 let saved = desk.with(move |s| {
-                    same_turn(s, &of, turn)?;
+                    same_turn(s, &of, Account::card_now, turn)?;
                     let was = in_data(s);
                     s.take_cards(&id, &g);
                     Some(s.draft(if in_data(s) == was { Changed::Cards } else { Changed::Both }))

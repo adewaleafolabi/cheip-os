@@ -43,7 +43,7 @@ msgstr "Account"
 msgid "Sign in to a calendar account to see and change its events here."
 msgstr "Accedi a un account di calendario per vederne e modificarne gli eventi qui."
 
-#: shell/ui/apps.slint:75 shell/ui/phone.slint:409 shell/src/ctl_settings.rs:830
+#: shell/ui/apps.slint:75 shell/ui/phone.slint:403 shell/src/ctl_settings.rs:830
 msgid "Read only"
 msgstr "Sola lettura"
 
@@ -130,7 +130,7 @@ msgstr "Promemoria"
 msgid "Cancel"
 msgstr "Annulla"
 
-#: shell/ui/apps.slint:280 shell/ui/phone.slint:508 shell/ui/remote.slint:116
+#: shell/ui/apps.slint:280 shell/ui/phone.slint:502 shell/ui/remote.slint:116
 msgid "Save"
 msgstr "Salva"
 
@@ -198,7 +198,7 @@ msgstr "Tutte"
 msgid "Pinned"
 msgstr "Fissate"
 
-#: shell/ui/apps.slint:605 shell/ui/phone.slint:241 shell/ui/store.slint:323
+#: shell/ui/apps.slint:605 shell/ui/phone.slint:235 shell/ui/store.slint:323
 msgid " more"
 msgstr " altre"
 
@@ -382,27 +382,27 @@ msgstr "Ferma"
 msgid "Snooze"
 msgstr "Posponi"
 
-#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1456
+#: shell/ui/data.slint:605 shell/src/ctl_comm.rs:1459
 msgid "Home"
 msgstr "Casa"
 
-#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1457
+#: shell/ui/data.slint:606 shell/src/ctl_comm.rs:1460
 msgid "Work"
 msgstr "Lavoro"
 
-#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1458
+#: shell/ui/data.slint:607 shell/src/ctl_comm.rs:1461
 msgid "Other"
 msgstr "Altro"
 
-#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1459
+#: shell/ui/data.slint:608 shell/src/ctl_comm.rs:1462
 msgid "Mobile"
 msgstr "Cellulare"
 
-#: shell/ui/data.slint:1025 shell/ui/files.slint:142 apps/code/ui/app.slint:282
+#: shell/ui/data.slint:1027 shell/ui/files.slint:142 apps/code/ui/app.slint:282
 msgid "Files"
 msgstr "File"
 
-#: shell/ui/data.slint:1189 shell/ui/settings.slint:460 shell/ui/webchrome.slint:277
+#: shell/ui/data.slint:1191 shell/ui/settings.slint:460 shell/ui/webchrome.slint:277
 msgid "Settings"
 msgstr "Impostazioni"
 
@@ -474,7 +474,7 @@ msgstr "Tieni premuto per uscire"
 msgid "Tap for the night clock, hold to leave"
 msgstr "Tocca per l'orologio notturno, tieni premuto per uscire"
 
-#: shell/ui/files.slint:87 shell/ui/phone.slint:531 shell/ui/settings.slint:1318
+#: shell/ui/files.slint:87 shell/ui/phone.slint:525 shell/ui/settings.slint:1318
 msgid "Name"
 msgstr "Nome"
 
@@ -942,7 +942,7 @@ msgstr "Nomi, numeri e parole nei messaggi"
 msgid "Nothing matches "
 msgstr "Niente corrisponde a "
 
-#: shell/ui/messages.slint:243 apps/novagram/src/tg.rs:1888 shell/src/ctl_comm.rs:456
+#: shell/ui/messages.slint:243 apps/novagram/src/tg.rs:1888 shell/src/ctl_comm.rs:459
 msgid "Blocked"
 msgstr "Bloccato"
 
@@ -958,7 +958,7 @@ msgstr "Ancora nessun messaggio. Saluta"
 msgid "Send to "
 msgstr "Invia a "
 
-#: shell/ui/messages.slint:382 shell/ui/phone.slint:346
+#: shell/ui/messages.slint:382 shell/ui/phone.slint:340
 msgid "No contacts yet"
 msgstr "Ancora nessun contatto"
 
@@ -966,7 +966,7 @@ msgstr "Ancora nessun contatto"
 msgid "Type a number in To"
 msgstr "Scrivi un numero in A"
 
-#: shell/ui/messages.slint:409 shell/ui/phone.slint:415 shell/ui/phone.slint:443
+#: shell/ui/messages.slint:409 shell/ui/phone.slint:409 shell/ui/phone.slint:437
 msgid "Message"
 msgstr "Messaggio"
 
@@ -994,175 +994,175 @@ msgstr " conversazioni?"
 msgid "All their messages go. This can't be undone"
 msgstr "Tutti i loro messaggi verranno eliminati. Non si può annullare"
 
-#: shell/ui/phone.slint:159 shell/src/controller.rs:138
+#: shell/ui/phone.slint:153 shell/src/controller.rs:138
 msgid "Phone"
 msgstr "Telefono"
 
-#: shell/ui/phone.slint:159 shell/ui/phone.slint:364
+#: shell/ui/phone.slint:153 shell/ui/phone.slint:358
 msgid "Recents"
 msgstr "Recenti"
 
-#: shell/ui/phone.slint:159 shell/ui/phone.slint:365 shell/ui/phone.slint:487
+#: shell/ui/phone.slint:153 shell/ui/phone.slint:359 shell/ui/phone.slint:481
 msgid "Contacts"
 msgstr "Contatti"
 
-#: shell/ui/phone.slint:165 shell/src/ctl_settings.rs:923
+#: shell/ui/phone.slint:159 shell/src/ctl_settings.rs:923
 msgid "More"
 msgstr "Altro"
 
-#: shell/ui/phone.slint:199
+#: shell/ui/phone.slint:193
 msgid "Enter a number"
 msgstr "Scrivi un numero"
 
-#: shell/ui/phone.slint:269 shell/ui/phone.slint:414 shell/ui/phone.slint:448
+#: shell/ui/phone.slint:263 shell/ui/phone.slint:408 shell/ui/phone.slint:442
 msgid "Call"
 msgstr "Chiama"
 
-#: shell/ui/phone.slint:309
+#: shell/ui/phone.slint:303
 msgid "No calls yet"
 msgstr "Ancora nessuna chiamata"
 
-#: shell/ui/phone.slint:309
+#: shell/ui/phone.slint:303
 msgid "Calls you make and receive show up here"
 msgstr "Qui compaiono le chiamate fatte e ricevute"
 
-#: shell/ui/phone.slint:346
+#: shell/ui/phone.slint:340
 msgid "Tap Contact to add one"
 msgstr "Tocca Contatto per aggiungerne uno"
 
-#: shell/ui/phone.slint:350 apps/novagram/src/tg.rs:360
+#: shell/ui/phone.slint:344 apps/novagram/src/tg.rs:360
 msgid "Contact"
 msgstr "Contatto"
 
-#: shell/ui/phone.slint:363 shell/ui/phone.slint:793
+#: shell/ui/phone.slint:357 shell/ui/phone.slint:787
 msgid "Keypad"
 msgstr "Tastierino"
 
-#: shell/ui/phone.slint:393
+#: shell/ui/phone.slint:387
 msgid "Not in your contacts"
 msgstr "Non è nei tuoi contatti"
 
-#: shell/ui/phone.slint:417
+#: shell/ui/phone.slint:411
 msgid "Favorite"
 msgstr "Preferito"
 
-#: shell/ui/phone.slint:420
+#: shell/ui/phone.slint:414
 msgid "Edit"
 msgstr "Modifica"
 
-#: shell/ui/phone.slint:421
+#: shell/ui/phone.slint:415
 msgid "Add contact"
 msgstr "Aggiungi contatto"
 
-#: shell/ui/phone.slint:423 apps/novagram/ui/app.slint:972
+#: shell/ui/phone.slint:417 apps/novagram/ui/app.slint:972
 msgid "Unblock"
 msgstr "Sblocca"
 
-#: shell/ui/phone.slint:423 apps/novagram/ui/app.slint:972
+#: shell/ui/phone.slint:417 apps/novagram/ui/app.slint:972
 msgid "Block"
 msgstr "Blocca"
 
-#: shell/ui/phone.slint:460
+#: shell/ui/phone.slint:454
 msgid "Delete contact"
 msgstr "Elimina contatto"
 
-#: shell/ui/phone.slint:468
+#: shell/ui/phone.slint:462
 msgid "Keep"
 msgstr "Tieni"
 
-#: shell/ui/phone.slint:491
+#: shell/ui/phone.slint:485
 msgid "Import from file"
 msgstr "Importa da file"
 
-#: shell/ui/phone.slint:492
+#: shell/ui/phone.slint:486
 msgid "Export to file"
 msgstr "Esporta su file"
 
-#: shell/ui/phone.slint:504
+#: shell/ui/phone.slint:498
 msgid "New contact"
 msgstr "Nuovo contatto"
 
-#: shell/ui/phone.slint:504
+#: shell/ui/phone.slint:498
 msgid "Edit contact"
 msgstr "Modifica contatto"
 
-#: shell/ui/phone.slint:545
+#: shell/ui/phone.slint:539
 msgid "Numbers starting with + or 00 keep their own country code"
 msgstr "I numeri che iniziano con + o 00 tengono il loro prefisso"
 
-#: shell/ui/phone.slint:556
+#: shell/ui/phone.slint:550
 msgid "Kind of number"
 msgstr "Tipo di numero"
 
-#: shell/ui/phone.slint:565
+#: shell/ui/phone.slint:559
 msgid "Number"
 msgstr "Numero"
 
-#: shell/ui/phone.slint:572
+#: shell/ui/phone.slint:566
 msgid "Remove number"
 msgstr "Rimuovi numero"
 
-#: shell/ui/phone.slint:579
+#: shell/ui/phone.slint:573
 msgid "Add number"
 msgstr "Aggiungi numero"
 
-#: shell/ui/phone.slint:587 shell/ui/phone.slint:589 shell/ui/phone.slint:634
+#: shell/ui/phone.slint:581 shell/ui/phone.slint:583 shell/ui/phone.slint:628
 msgid "Saved in"
 msgstr "Salvato in"
 
-#: shell/ui/phone.slint:605
+#: shell/ui/phone.slint:599
 msgid "Country code"
 msgstr "Prefisso internazionale"
 
-#: shell/ui/phone.slint:608
+#: shell/ui/phone.slint:602
 msgid "Search country or code"
 msgstr "Cerca paese o prefisso"
 
-#: shell/ui/phone.slint:716
+#: shell/ui/phone.slint:710
 msgid "Incoming call, silent"
 msgstr "Chiamata in arrivo, silenziosa"
 
-#: shell/ui/phone.slint:716
+#: shell/ui/phone.slint:710
 msgid "Incoming call"
 msgstr "Chiamata in arrivo"
 
-#: shell/ui/phone.slint:717
+#: shell/ui/phone.slint:711
 msgid "On hold"
 msgstr "In attesa"
 
-#: shell/ui/phone.slint:732 shell/ui/phone.slint:738 apps/novagram/ui/app.slint:1334
+#: shell/ui/phone.slint:726 shell/ui/phone.slint:732 apps/novagram/ui/app.slint:1334
 msgid "Decline"
 msgstr "Rifiuta"
 
-#: shell/ui/phone.slint:751 shell/ui/phone.slint:757 apps/novagram/ui/app.slint:1335
+#: shell/ui/phone.slint:745 shell/ui/phone.slint:751 apps/novagram/ui/app.slint:1335
 msgid "Answer"
 msgstr "Rispondi"
 
-#: shell/ui/phone.slint:792
+#: shell/ui/phone.slint:786
 msgid "Unmute"
 msgstr "Riattiva microfono"
 
-#: shell/ui/phone.slint:792 shell/ui/remote.slint:25 apps/novagram/ui/app.slint:1353
+#: shell/ui/phone.slint:786 shell/ui/remote.slint:25 apps/novagram/ui/app.slint:1353
 msgid "Mute"
 msgstr "Silenzia"
 
-#: shell/ui/phone.slint:794 apps/novagram/ui/app.slint:1354
+#: shell/ui/phone.slint:788 apps/novagram/ui/app.slint:1354
 msgid "Speaker"
 msgstr "Vivavoce"
 
-#: shell/ui/phone.slint:795
+#: shell/ui/phone.slint:789
 msgid "Resume"
 msgstr "Riprendi"
 
-#: shell/ui/phone.slint:795
+#: shell/ui/phone.slint:789
 msgid "Hold"
 msgstr "In attesa"
 
-#: shell/ui/phone.slint:805
+#: shell/ui/phone.slint:799
 msgid "End call"
 msgstr "Chiudi chiamata"
 
-#: shell/ui/phone.slint:813
+#: shell/ui/phone.slint:807
 msgid "Hide keypad"
 msgstr "Nascondi tastierino"
 
@@ -4194,7 +4194,7 @@ msgstr "“%1” potrebbe essere stato spostato anche sul server. È tornato in 
 msgid "Wrong username or password"
 msgstr "Nome utente o password errati"
 
-#: shell/src/calsync.rs:73 shell/src/ctl_accounts.rs:216
+#: shell/src/calsync.rs:73 shell/src/ctl_accounts.rs:214
 msgid "This server needs https://"
 msgstr "Questo server richiede https://"
 
@@ -4210,15 +4210,15 @@ msgstr "Il server è pieno"
 msgid "No network"
 msgstr "Nessuna rete"
 
-#: shell/src/calsync.rs:78 shell/src/calsync.rs:702 shell/src/contactsync.rs:321
+#: shell/src/calsync.rs:78 shell/src/calsync.rs:705 shell/src/contactsync.rs:316
 msgid "The server did not answer"
 msgstr "Il server non ha risposto"
 
-#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:226
+#: shell/src/calsync.rs:317 shell/src/calsync.rs:427 shell/src/contactsync.rs:221
 msgid "“%1” could not be changed on the server."
 msgstr "Non è stato possibile modificare “%1” sul server."
 
-#: shell/src/calsync.rs:321 shell/src/contactsync.rs:225 shell/src/contactsync.rs:264
+#: shell/src/calsync.rs:321 shell/src/contactsync.rs:220 shell/src/contactsync.rs:259
 msgid "“%1” could not be saved to %2. It is kept on this phone."
 msgstr "Non è stato possibile salvare “%1” in %2. Resta su questo telefono."
 
@@ -4226,63 +4226,63 @@ msgstr "Non è stato possibile salvare “%1” in %2. Resta su questo telefono.
 msgid "“%1” could not be moved to %2. It is back in %3."
 msgstr "Non è stato possibile spostare “%1” in %2. È tornato in %3."
 
-#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:241
+#: shell/src/calsync.rs:414 shell/src/calsync.rs:439 shell/src/contactsync.rs:236
 msgid "The server does not take “%1” yet. It is kept on this phone and tried again."
 msgstr "Il server non accetta ancora “%1”. Resta su questo telefono e si riproverà."
 
-#: shell/src/calsync.rs:422 shell/src/contactsync.rs:233 shell/src/ctl_caldav.rs:1210
+#: shell/src/calsync.rs:422 shell/src/contactsync.rs:228 shell/src/ctl_caldav.rs:1210
 msgid "“%1” was deleted on the server."
 msgstr "“%1” è stato eliminato sul server."
 
-#: shell/src/calsync.rs:439 shell/src/contactsync.rs:241
+#: shell/src/calsync.rs:439 shell/src/contactsync.rs:236
 msgid "The server does not delete “%1” yet. It is tried again."
 msgstr "Il server non elimina ancora “%1”. Si riproverà."
 
-#: shell/src/calsync.rs:655 shell/src/contactsync.rs:118
+#: shell/src/calsync.rs:658 shell/src/contactsync.rs:119
 msgid "Something in this account could not be read"
 msgstr "Qualcosa in questo account non si può leggere"
 
-#: shell/src/calsync.rs:741
+#: shell/src/calsync.rs:744
 msgid "The calendar could not be saved on the phone"
 msgstr "Non è stato possibile salvare il calendario sul telefono"
 
-#: shell/src/calsync.rs:971
+#: shell/src/calsync.rs:974
 msgid "The server lists no calendars for this account"
 msgstr "Il server non elenca nessun calendario per questo account"
 
-#: shell/src/calsync.rs:1168
+#: shell/src/calsync.rs:1171
 msgid "“%1” could not be removed from %2: that calendar is no longer on the server."
 msgstr "“%1” non è stato rimosso da %2: quel calendario non è più sul server."
 
-#: shell/src/calsync.rs:1184
+#: shell/src/calsync.rs:1187
 msgid "The calendar of “%1” is no longer on the server. The event is kept on this phone."
 msgstr "Il calendario di “%1” non è più sul server. L'evento resta su questo telefono."
 
-#: shell/src/calview.rs:35 shell/src/ctl_comm.rs:84
+#: shell/src/calview.rs:35 shell/src/ctl_comm.rs:89
 msgid "On this phone"
 msgstr "Su questo telefono"
 
-#: shell/src/contactsync.rs:224 shell/src/ctl_caldav.rs:1208
+#: shell/src/contactsync.rs:219 shell/src/ctl_caldav.rs:1208
 msgid "“%1” was changed on the server. The server copy is kept."
 msgstr "“%1” è stato modificato sul server. Resta la versione del server."
 
-#: shell/src/contactsync.rs:262
+#: shell/src/contactsync.rs:257
 msgid "“%1” could not be removed from %2: that address book is no longer on the server."
 msgstr "Impossibile eliminare “%1” da %2: quella rubrica non è più sul server."
 
-#: shell/src/contactsync.rs:266
+#: shell/src/contactsync.rs:261
 msgid "The address book of “%1” is no longer on the server. The contact is kept on this phone."
 msgstr "La rubrica di “%1” non è più sul server. Il contatto resta su questo telefono."
 
-#: shell/src/contactsync.rs:374 shell/src/ctl_caldav.rs:1007
+#: shell/src/contactsync.rs:369 shell/src/ctl_caldav.rs:1007
 msgid "No contacts found at this address"
 msgstr "Nessun contatto a questo indirizzo"
 
-#: shell/src/contactsync.rs:382
+#: shell/src/contactsync.rs:377
 msgid "The server lists no address books for this account"
 msgstr "Il server non elenca rubriche per questo account"
 
-#: shell/src/contactsync.rs:735
+#: shell/src/contactsync.rs:752
 msgid "The contacts could not be saved on the phone"
 msgstr "Impossibile salvare i contatti sul telefono"
 
@@ -4434,7 +4434,7 @@ msgstr "Ricerca dei calendari…"
 msgid "Looking for contacts…"
 msgstr "Ricerca dei contatti…"
 
-#: shell/src/ctl_accounts.rs:170 shell/src/ctl_accounts.rs:445
+#: shell/src/ctl_accounts.rs:170 shell/src/ctl_accounts.rs:443
 msgid "Calendar is not installed"
 msgstr "Calendario non è installato"
 
@@ -4442,79 +4442,79 @@ msgstr "Calendario non è installato"
 msgid "Enter the password again, under Change password"
 msgstr "Scrivi di nuovo la password, in Cambia password"
 
-#: shell/src/ctl_accounts.rs:207
+#: shell/src/ctl_accounts.rs:205
 msgid "Write the server's address, like cloud.example.org"
 msgstr "Scrivi l'indirizzo del server, per esempio cloud.example.org"
 
-#: shell/src/ctl_accounts.rs:237
+#: shell/src/ctl_accounts.rs:235
 msgid "Write your email or username"
 msgstr "Scrivi l'email o il nome utente"
 
-#: shell/src/ctl_accounts.rs:244 shell/src/ctl_accounts.rs:640
+#: shell/src/ctl_accounts.rs:242 shell/src/ctl_accounts.rs:638
 msgid "Write the password"
 msgstr "Scrivi la password"
 
-#: shell/src/ctl_accounts.rs:253
+#: shell/src/ctl_accounts.rs:251
 msgid "This account is already here"
 msgstr "Questo account c'è già"
 
-#: shell/src/ctl_accounts.rs:359
+#: shell/src/ctl_accounts.rs:357
 msgid "No calendars or contacts found at this address"
 msgstr "Nessun calendario o contatto trovato a questo indirizzo"
 
-#: shell/src/ctl_accounts.rs:414
+#: shell/src/ctl_accounts.rs:412
 msgid "Password changed"
 msgstr "Password cambiata"
 
-#: shell/src/ctl_accounts.rs:416
+#: shell/src/ctl_accounts.rs:414
 msgid "Password changed. %1: %2"
 msgstr "Password cambiata. %1: %2"
 
-#: shell/src/ctl_accounts.rs:445
+#: shell/src/ctl_accounts.rs:443
 msgid "Not used"
 msgstr "Non usato"
 
-#: shell/src/ctl_accounts.rs:468
+#: shell/src/ctl_accounts.rs:466
 msgid "Not synced yet"
 msgstr "Non ancora sincronizzato"
 
-#: shell/src/ctl_accounts.rs:470
+#: shell/src/ctl_accounts.rs:468
 msgid "Last sync: %1"
 msgstr "Ultima sincronizzazione: %1"
 
-#: shell/src/ctl_accounts.rs:590
+#: shell/src/ctl_accounts.rs:588
 msgid "The account could not be added. Try again"
 msgstr "Non è stato possibile aggiungere l'account. Riprova"
 
-#: shell/src/ctl_accounts.rs:610
+#: shell/src/ctl_accounts.rs:608
 msgid "Account added"
 msgstr "Account aggiunto"
 
-#: shell/src/ctl_accounts.rs:668
+#: shell/src/ctl_accounts.rs:666
 msgid "The password could not be saved. The old one is still in use"
 msgstr "Non è stato possibile salvare la password. Resta in uso quella vecchia"
 
-#: shell/src/ctl_accounts.rs:697
+#: shell/src/ctl_accounts.rs:695
 msgid "The password could not be saved, so the account was not added"
 msgstr "Non è stato possibile salvare la password, quindi l'account non è stato aggiunto"
 
-#: shell/src/ctl_accounts.rs:704
+#: shell/src/ctl_accounts.rs:702
 msgid "Saved passwords are locked. Lock the phone, unlock it and try again"
 msgstr "Le password salvate sono bloccate. Blocca il telefono, sbloccalo e riprova"
 
-#: shell/src/ctl_accounts.rs:728
+#: shell/src/ctl_accounts.rs:726
 msgid "Account removed"
 msgstr "Account rimosso"
 
-#: shell/src/ctl_accounts.rs:730
+#: shell/src/ctl_accounts.rs:728
 msgid "Its password could not be erased from this phone"
 msgstr "Non è stato possibile cancellare la sua password da questo telefono"
 
-#: shell/src/ctl_accounts.rs:825
+#: shell/src/ctl_accounts.rs:823
 msgid "Another switch is still being turned on. Try again in a moment"
 msgstr "Un altro interruttore si sta ancora attivando. Riprova tra un momento"
 
-#: shell/src/ctl_accounts.rs:893
+#: shell/src/ctl_accounts.rs:891
 msgid "Use an app password"
 msgstr "Usa una password specifica per le app"
 
@@ -4750,91 +4750,91 @@ msgstr "Fotocamera fermata"
 msgid "Open a folder"
 msgstr "Apri una cartella"
 
-#: shell/src/ctl_comm.rs:97
+#: shell/src/ctl_comm.rs:100
 msgid "Saved in %1"
 msgstr "Salvato in %1"
 
-#: shell/src/ctl_comm.rs:455
+#: shell/src/ctl_comm.rs:458
 msgid "Missed"
 msgstr "Persa"
 
-#: shell/src/ctl_comm.rs:457
+#: shell/src/ctl_comm.rs:460
 msgid "Incoming"
 msgstr "In arrivo"
 
-#: shell/src/ctl_comm.rs:458
+#: shell/src/ctl_comm.rs:461
 msgid "Outgoing"
 msgstr "In uscita"
 
-#: shell/src/ctl_comm.rs:977
+#: shell/src/ctl_comm.rs:980
 msgid "Import contacts"
 msgstr "Importa contatti"
 
-#: shell/src/ctl_comm.rs:991
+#: shell/src/ctl_comm.rs:994
 msgid "Saved in Documents: %1"
 msgstr "Salvato in Documenti: %1"
 
-#: shell/src/ctl_comm.rs:992 shell/src/ctl_mail.rs:679
+#: shell/src/ctl_comm.rs:995 shell/src/ctl_mail.rs:679
 msgid "Could not save the file"
 msgstr "Non sono riuscito a salvare il file"
 
-#: shell/src/ctl_comm.rs:1155
+#: shell/src/ctl_comm.rs:1158
 msgid "Modem not available, message not sent"
 msgstr "Modem non disponibile, messaggio non inviato"
 
-#: shell/src/ctl_comm.rs:1177
+#: shell/src/ctl_comm.rs:1180
 msgid "Sending failed"
 msgstr "Invio non riuscito"
 
-#: shell/src/ctl_comm.rs:1277
+#: shell/src/ctl_comm.rs:1280
 msgid "Message copied"
 msgstr "Messaggio copiato"
 
-#: shell/src/ctl_comm.rs:1277
+#: shell/src/ctl_comm.rs:1280
 msgid "Messages copied"
 msgstr "Messaggi copiati"
 
-#: shell/src/ctl_comm.rs:1448 shell/src/ctl_comm.rs:1471
+#: shell/src/ctl_comm.rs:1451 shell/src/ctl_comm.rs:1474
 msgid "No contacts in this file"
 msgstr "Nessun contatto in questo file"
 
-#: shell/src/ctl_comm.rs:1450
+#: shell/src/ctl_comm.rs:1453
 msgid "Contacts in this file: %1"
 msgstr "Contatti in questo file: %1"
 
-#: shell/src/ctl_comm.rs:1480
+#: shell/src/ctl_comm.rs:1483
 msgid "Contacts added: %1"
 msgstr "Contatti aggiunti: %1"
 
-#: shell/src/ctl_comm.rs:1482
+#: shell/src/ctl_comm.rs:1485
 msgid "Contacts added: %1, already there: %2"
 msgstr "Contatti aggiunti: %1, già presenti: %2"
 
-#: shell/src/ctl_comm.rs:950
+#: shell/src/ctl_comm.rs:953
 msgid "This address book cannot be changed any more. The contact is kept on this phone"
 msgstr "Questa rubrica non si può più modificare. Il contatto resta su questo telefono"
 
-#: shell/src/ctl_comm.rs:955
+#: shell/src/ctl_comm.rs:958
 msgid "This address book cannot be changed any more"
 msgstr "Questa rubrica non si può più modificare"
 
-#: shell/src/ctl_comm.rs:961
+#: shell/src/ctl_comm.rs:964
 msgid "This contact is no longer there. Save again to add it as a new one"
 msgstr "Questo contatto non c'è più. Salva di nuovo per aggiungerlo come nuovo"
 
-#: shell/src/ctl_comm.rs:986
+#: shell/src/ctl_comm.rs:989
 msgid "No contacts to export"
 msgstr "Nessun contatto da esportare"
 
-#: shell/src/ctl_comm.rs:1024
+#: shell/src/ctl_comm.rs:1027
 msgid "Number blocked"
 msgstr "Numero bloccato"
 
-#: shell/src/ctl_comm.rs:1026
+#: shell/src/ctl_comm.rs:1029
 msgid "Number unblocked"
 msgstr "Numero sbloccato"
 
-#: shell/src/ctl_comm.rs:1297
+#: shell/src/ctl_comm.rs:1300
 msgid "SIM unlocked"
 msgstr "SIM sbloccata"
 
@@ -5546,7 +5546,7 @@ msgstr "Reti Wi-Fi salvate e dispositivi associati dimenticati"
 msgid "App preferences reset, some apply after a restart"
 msgstr "Preferenze delle app ripristinate, alcune valgono dopo un riavvio"
 
-#: shell/src/ctl_settings.rs:1731
+#: shell/src/ctl_settings.rs:1732
 msgid "All data erased"
 msgstr "Tutti i dati cancellati"
 

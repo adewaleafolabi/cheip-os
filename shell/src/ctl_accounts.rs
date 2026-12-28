@@ -188,9 +188,7 @@ pub fn shown_switches(a: &Account) -> Vec<PartSwitch> {
 /// An account's address books on its page: (id, name, read only, shown), and
 /// whether they have switches. One alone needs none, unless it is hidden
 pub fn books(d: &Data, id: &str) -> (Vec<(String, String, bool, bool)>, bool) {
-    // the server may have no name for it
-    let name = |n: &str| if n.trim().is_empty() { tr("Contacts") } else { n.to_string() };
-    let all: Vec<_> = d.books.iter().filter(|b| b.account == id).map(|b| (b.id.clone(), name(&b.name), !b.writable, b.shown)).collect();
+    let all: Vec<_> = d.books.iter().filter(|b| b.account == id).map(|b| (b.id.clone(), crate::ctl_comm::book_name(&b.name), !b.writable, b.shown)).collect();
     let choose = all.len() > 1 || all.iter().any(|b| !b.3);
     (all, choose)
 }

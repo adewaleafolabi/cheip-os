@@ -205,6 +205,46 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// The sync writes on its thread while the shell saves on the interface
+    /// thread. When the write of a state ends, each file has that state or a
+    /// newer one, whoever came first
+    #[test]
+    fn two_threads_never_put_an_older_state_back() {
+        let (mut s, dir) = phone("threads");
+        let held = |dir: &std::path::Path| {
+            let read = |n: &str| serde_json::from_slice::<serde_json::Value>(&fs::read(dir.join(n)).unwrap()).unwrap();
+            let state = read("data.json")["prefs"]["state"].as_str().map_or(0, |n| n.parse().unwrap());
+            (read("cards.json")["contacts"].as_array().unwrap().len(), state)
+        };
+        let mut next = |n: usize| {
+            arrives(&mut s, &format!("n{n}"));
+            s.data.prefs.insert("state".into(), n.to_string());
+            s.draft(Changed::Both)
+        };
+        for n in (1..100).step_by(2) {
+            let (old, new) = (next(n), next(n + 1));
+            let start = std::sync::Barrier::new(2);
+            // both at once, then one of them later, a little more each time:
+            // during and after the other's write
+            let late = std::time::Duration::from_micros((n as u64).saturating_sub(40) * 40);
+            let write = |draft: Draft, n: usize, waits: bool| {
+                start.wait();
+                if waits {
+                    std::thread::sleep(late);
+                }
+                assert!(draft.write());
+                let (cards, data) = held(&dir);
+                assert!(cards >= n && data >= n, "wrote {n}, there is {cards} and {data}");
+            };
+            std::thread::scope(|t| {
+                t.spawn(|| write(old, n, n % 4 == 1));
+                write(new, n + 1, n % 4 == 3);
+            });
+            assert_eq!(held(&dir), (n + 1, n + 1));
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
     /// The server has a new contact now, and a message comes in before the
     /// sync wrote that down: with data.json alone the contact would be in no
     /// file when the phone stops there

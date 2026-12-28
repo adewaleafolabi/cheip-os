@@ -72,9 +72,10 @@ pub fn card_server(user: &str, server: &str) -> String {
     }
 }
 
-/// Where the contacts of this account are: as kept, or by its server
+/// Where to look for the contacts of this account. What is found there is
+/// kept in `Account::card_home`
 pub fn card_url(a: &crate::store::Account) -> String {
-    if a.card_server.trim().is_empty() { card_server(&a.user, &a.server) } else { crate::calsync::server_url(&a.card_server) }
+    card_server(&a.user, &a.server)
 }
 
 #[cfg(test)]

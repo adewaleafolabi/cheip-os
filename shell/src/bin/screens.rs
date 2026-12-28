@@ -956,6 +956,23 @@ fn phone_account_shots(ctx: &mut Ctx, ui: &AppWindow, st: &controller::Shared) {
     ctx.shot("many-end");
     (0..12).for_each(|_| scroll(ctx, 30000.0));
     ctx.shot("many-top");
+
+    // "Erase all data" in Settings, then back here
+    check("before the erase the lists are full", p.get_contacts().row_count() > 2000 && p.get_recents().row_count() > 0 && ui.global::<Msg>().get_threads().row_count() > 0);
+    shell.invoke_close_app();
+    ctx.advance(900);
+    shell.invoke_open_app("settings".into(), 152.0, 300.0, 56.0);
+    ctx.advance(900);
+    (0..2).for_each(|_| ui.global::<Settings>().invoke_row_clicked("act:erase".into()));
+    check("erased: the messages go at once", ui.global::<Msg>().get_threads().row_count() == 0);
+    shell.invoke_close_app();
+    ctx.advance(900);
+    shell.invoke_open_app("phone".into(), 152.0, 300.0, 56.0);
+    ctx.advance(1200);
+    // another app was here: this one is made when it is drawn, at its place
+    ctx.advance(300);
+    check("erased: no contact and no call is listed", p.get_contacts().row_count() == 0 && p.get_recents().row_count() == 0);
+    ctx.shot("list-erased");
 }
 
 fn main() {

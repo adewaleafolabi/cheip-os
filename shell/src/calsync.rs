@@ -579,22 +579,25 @@ struct Run<'a, D: Desk> {
 /// One account, once: the list of calendars, the queue, each calendar.
 /// `zone`: the phone's IANA zone. `at`: when it began (Unix seconds)
 pub fn run_account<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str, today: NaiveDate, at: i64) -> Outcome {
-    match turn_of(desk, account) {
+    match turn_of(desk, account, Account::cal_now) {
         Some(turn) => run_turn(http, desk, account, turn, zone, today, at),
         None => Outcome::default(),
     }
 }
 
-/// The account's `cal_turn`. None: nothing to sync
-fn turn_of<D: Desk>(desk: &D, account: &str) -> Option<u32> {
+/// The turn of a part of the account: `Account::cal_now` or `card_now`
+pub(crate) type Now = fn(&Account) -> Option<u32>;
+
+/// The account's turn as a sync begins. None: nothing to sync
+pub(crate) fn turn_of<D: Desk>(desk: &D, account: &str, now: Now) -> Option<u32> {
     let id = account.to_string();
-    desk.with(move |s| s.data.accounts.iter().find(|a| a.id == id && a.cal).map(|a| a.cal_turn)).flatten()
+    desk.with(move |s| s.data.accounts.iter().find(|a| a.id == id).and_then(now)).flatten()
 }
 
-/// The account, when Calendar has been on since the sync began. Off, or off
+/// The account, when the part has been on since the sync began. Off, or off
 /// and on again: what that sync found is not for the account as it is now
-fn same_turn<'a>(s: &'a mut Store, id: &str, turn: u32) -> Option<&'a mut Account> {
-    s.data.accounts.iter_mut().find(|a| a.id == id && a.cal && a.cal_turn == turn)
+pub(crate) fn same_turn<'a>(s: &'a mut Store, id: &str, now: Now, turn: u32) -> Option<&'a mut Account> {
+    s.data.accounts.iter_mut().find(|a| a.id == id && now(a) == Some(turn))
 }
 
 fn run_turn<D: Desk>(http: &dyn Http, desk: &D, account: &str, turn: u32, zone: &str, today: NaiveDate, at: i64) -> Outcome {
@@ -613,7 +616,7 @@ fn run_turn<D: Desk>(http: &dyn Http, desk: &D, account: &str, turn: u32, zone: 
     };
     let (e, news) = (error.clone(), r.news || !r.toasts.is_empty());
     let waits = desk.with(move |s| {
-        let a = same_turn(s, &id, turn)?;
+        let a = same_turn(s, &id, Account::cal_now, turn)?;
         match e {
             Some(e) => a.error = e,
             None if partial => {}
@@ -647,7 +650,7 @@ fn run_turn<D: Desk>(http: &dyn Http, desk: &D, account: &str, turn: u32, zone: 
 /// `run_account`, for data nobody thought of: a panic in it is an error of
 /// this account, and the others go on
 pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str, today: NaiveDate, at: i64) -> Outcome {
-    let Some(turn) = turn_of(desk, account) else { return Outcome::default() };
+    let Some(turn) = turn_of(desk, account, Account::cal_now) else { return Outcome::default() };
     // nothing is shared with the part that stopped: the store changes in
     // whole steps, on another thread
     let run = std::panic::AssertUnwindSafe(|| run_turn(http, desk, account, turn, zone, today, at));
@@ -655,7 +658,7 @@ pub fn run_guarded<D: Desk>(http: &dyn Http, desk: &D, account: &str, zone: &str
         let (id, text) = (account.to_string(), tr("Something in this account could not be read"));
         let e = text.clone();
         let told = desk.with(move |s| {
-            let a = same_turn(s, &id, turn)?;
+            let a = same_turn(s, &id, Account::cal_now, turn)?;
             a.error = e;
             s.save();
             Some(())
@@ -690,7 +693,7 @@ impl<D: Desk> Run<'_, D> {
 
     fn with<R: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> R + Send + 'static) -> Result<R, End> {
         let (id, turn) = (self.account.to_string(), self.turn);
-        self.desk.with(move |s| same_turn(s, &id, turn).is_some().then(|| f(s))).flatten().ok_or(End::Quiet)
+        self.desk.with(move |s| same_turn(s, &id, Account::cal_now, turn).is_some().then(|| f(s))).flatten().ok_or(End::Quiet)
     }
 
     /// Something failed. When it is not a reason to stop (`stops`) it is

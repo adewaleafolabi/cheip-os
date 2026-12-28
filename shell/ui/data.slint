@@ -660,6 +660,8 @@ export global Phone {
     in property <bool> form-movable: false;
     in-out property <BookChoice> form-book;
     in property <[BookChoice]> form-books;
+    // the person picked `form-book`: it did not get there by itself
+    callback form-book-chosen();
     // opens the form: id of the contact edited (0 new), number to start with
     callback form-start(int, string);
     callback form-add();
